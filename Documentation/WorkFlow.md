@@ -74,7 +74,7 @@ make initromfs
   make cellphone
   ```
   的行為是 **wipe 掉整個 `cellphone/lv_port_linux/`、重新 clone 上游 `cellphone`
-  分支、依序重套 `0001`~`0007`**，任何只存在於工作目錄、沒進 patch 的修改都會
+  分支、依序重套 `0001`~`0008`**，任何只存在於工作目錄、沒進 patch 的修改都會
   被丟掉。
 
   產生 patch 的方式：在 `lv_port_linux/` 裡對照修改前後 `diff`（或用

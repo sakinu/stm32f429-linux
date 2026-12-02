@@ -1,0 +1,37 @@
+diff --git a/demos/cellphone/lv_demo_cellphone_sms.c b/demos/cellphone/lv_demo_cellphone_sms.c
+index e436bf290..b38682043 100644
+--- a/demos/cellphone/lv_demo_cellphone_sms.c
++++ b/demos/cellphone/lv_demo_cellphone_sms.c
+@@ -79,12 +79,20 @@ lv_obj_t * cellphone_sms_create(lv_obj_t * parent)
+         cellphone_obj_set_bg(btn, CELLPHONE_BG_CARD);
+         lv_obj_set_style_pad_ver(btn, 6, 0);
+         lv_obj_set_height(btn, LV_SIZE_CONTENT);
++        /* First line: name (grows) + time. The full-width preview wraps below;
++         * in a single row it would squeeze the name to zero width. */
++        lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_ROW_WRAP);
++        lv_obj_set_style_pad_row(btn, 2, 0);
+ 
+         /* the list button already has a label child; restyle it as the contact name */
+         lv_obj_t * name_label = lv_obj_get_child(btn, 0);
+         cellphone_obj_add_font(name_label, CELLPHONE_FONT_ROLE_NORMAL, 0);
+         cellphone_obj_add_fg(name_label, CELLPHONE_FG_TEXT, 0);
+ 
++        /* timestamp on the right side of the name */
++        cellphone_label_themed(btn, threads[i].timestamp,
++                               CELLPHONE_FONT_ROLE_SM, CELLPHONE_FG_TEXT_SEC);
++
+         /* preview label below the name */
+         lv_obj_t * preview = cellphone_label_themed(btn, threads[i].preview,
+                                                     CELLPHONE_FONT_ROLE_SM, CELLPHONE_FG_TEXT_SEC);
+@@ -92,11 +100,6 @@ lv_obj_t * cellphone_sms_create(lv_obj_t * parent)
+         lv_obj_set_width(preview, CELLPHONE_CONTENT_W - 24);
+         lv_obj_set_style_text_letter_space(preview, 1, 0);
+ 
+-        /* timestamp on the right side of the name */
+-        lv_obj_t * ts = cellphone_label_themed(btn, threads[i].timestamp,
+-                                               CELLPHONE_FONT_ROLE_SM, CELLPHONE_FG_TEXT_SEC);
+-        lv_obj_align(ts, LV_ALIGN_TOP_RIGHT, -4, 0);
+-
+         /* store thread index and register click handler */
+         lv_obj_add_event_cb(btn, thread_click_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
+     }

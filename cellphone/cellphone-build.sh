@@ -75,6 +75,9 @@ build_cellphone() {
     # Theme-driven shared styles (background / foreground roles) for the status
     # bar, navbar, section headers and home; home page cache dropped on delete.
     patch -p1 -d lvgl < ../0007-cellphone-theme-style-lvgl.patch
+
+    # Messages list: contact names were squeezed to zero width.
+    patch -p1 -d lvgl < ../0008-cellphone-sms-list-names-lvgl.patch
     cmake -B build -DCMAKE_TOOLCHAIN_FILE="$BASE_DIR/cross_compile.cmake"
     cmake --build build -j$(nproc)
     cd $BASE_DIR
