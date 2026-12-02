@@ -10,7 +10,7 @@ $ sudo apt -y install unzip bc build-essential
 
 ## Usage
 ```shell
-$ git clone https://github.com/rota1001/stm32f429-linux.git
+$ git clone --recurse-submodules https://github.com/sakinu/stm32f429-linux.git
 $ cd stm32f429-linux
-$ ./build.sh
+$ make
 ```

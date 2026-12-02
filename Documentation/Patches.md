@@ -148,7 +148,7 @@ diff -urN tmp/linux-7.0  buildroot-2026.02/output/build/linux-7.0  > linux.patch
 
 ## 如何發上 GitHub
 
-主 repo 的 patch 都是**普通檔案**，沒有用 submodule 或外部引用，所以
+主 repo 的 patch 都是**普通檔案**，所以
 `git push` 就等於發布整套 patchset。
 
 CI 定義在 `.github/workflows/build.yml`：
@@ -176,19 +176,22 @@ steps:
 1. **任何建置需要的檔案都必須被 git 追蹤**，否則 CI 會失敗（它只有
    `fetch-depth: 1` 的 checkout，拿不到你本機的未追蹤檔案）。
 2. **`Makefile` 新增 target 時，它引用的原始碼必須一起 commit。**
-3. **gitlink 沒有 `.gitmodules` 就拿不到內容**：全新 clone 的 `doomgeneric/` 是空目錄。
+3. **改了 doomgeneric 要同步更新主 repo 的 submodule 指標**：先 push doomgeneric，再在主 repo
+   `git add doomgeneric` 並 commit，否則 CI 建置的是舊版。指標指到沒 push 的 commit，
+   別人會 clone 失敗。
 4. `tools/`、`knowledge/`、`profiles/`、`meeting/`、`datasheet/`、`AGENTS.md`、`.claude/`
    都在 `.gitignore` 裡，不會隨 repo 發布；要公開的資訊寫進 `Documentation/`。
 
-## 目前已知的缺口
+## 外部原始碼怎麼固定版本
 
-2026-12-03 檢查的狀態，修掉之後請更新這一節：
+| 目錄 | 機制 | 更新方式 |
+|---|---|---|
+| `doomgeneric/` | git submodule | 見上面第 3 點 |
+| `cellphone/lv_port_linux/` | `cellphone-build.sh` 的 `LV_PORT_COMMIT` | 改 commit，確認 6 個 patch 仍套得上 |
+| `cellphone/tslib/` | `cellphone-build.sh` 的 `TSLIB_COMMIT` | 改 commit，刪掉 `cellphone/build/lib/libts.so.0` 後重建 |
 
-| 缺口 | 影響 |
-|---|---|
-| `doomgeneric`、`cellphone/lv_port_linux`、`cellphone/tslib` 是 gitlink，但沒有 `.gitmodules` | 全新 clone 的 `doomgeneric/` 是空的，`make doom` 無法執行；`git submodule` 指令會報錯 |
-| doomgeneric 的 gitlink 停在 `df51d75`，開發已到 `zone-purge-retry` 的 `693366f` | 主 repo 記錄的不是實際使用的版本 |
-| `cellphone-build.sh` clone `lv_port_linux`（`cellphone` 分支）和 tslib 時沒有固定 commit | 上游一更新，patch 可能套不上，建置結果也無法重現 |
+後兩個不用 submodule，因為 build script 會刪掉重新 clone 並套 patch，和 submodule 衝突。
+兩個目錄都在 `.gitignore` 裡。
 
 ## 新增一個 patch 的流程速查
 

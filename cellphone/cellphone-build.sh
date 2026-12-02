@@ -3,6 +3,10 @@
 BASE_DIR=$(pwd)/cellphone
 cd $BASE_DIR
 
+# Pinned upstream commits: the patches below apply to exactly these.
+TSLIB_COMMIT=32f33e5d000e99c1b83c27855aa509fe76edb23a
+LV_PORT_COMMIT=367fb3140f33a3a7ab622ac33cc38ddd408fd913    # branch cellphone
+
 build_tslib() {
     if [ -f build/lib/libts.so.0 ]; then
         echo "tslib was built"
@@ -13,6 +17,7 @@ build_tslib() {
     if [ -d tslib ]; then rm -rf tslib; fi
     git clone https://github.com/libts/tslib.git
     cd tslib
+    git checkout $TSLIB_COMMIT
 
     ./autogen.sh
     ./configure \
@@ -50,7 +55,7 @@ build_cellphone() {
     if [ -d lv_port_linux ]; then rm -rf lv_port_linux; fi
     git clone https://github.com/rota1001/lv_port_linux.git
     cd lv_port_linux
-    git checkout cellphone
+    git checkout $LV_PORT_COMMIT
     git submodule update --init --recursive
     rm -f cross_compile.cmake
     patch -p1 < ../0001-Enable-dynamic-linked-tslib.patch

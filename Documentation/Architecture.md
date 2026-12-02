@@ -37,13 +37,13 @@ stm32f429-linux/
 ├── cellphone/                 # LVGL「手機模擬器」App（見下方「顯示與圖形架構」）
 │   ├── cellphone-build.sh
 │   ├── 0001~0006-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
-│   ├── lv_port_linux/         # 每次 full build 都會重新 clone 出來的上游樹（主 repo 只有 gitlink）
-│   └── tslib/                 # 觸控輸入函式庫（從上游 clone，一次性建置後快取）
+│   ├── lv_port_linux/         # 每次 full build 都會重新 clone 出來的上游樹（固定 commit，.gitignore）
+│   └── tslib/                 # 觸控輸入函式庫（從上游 clone 固定 commit，建置後快取，.gitignore）
 │
-├── doomgeneric/                # DOOM 移植（見下方「DOOM 架構」）
+├── doomgeneric/                # DOOM 移植，git submodule（見下方「DOOM 架構」）
 │   ├── doom-build.sh
 │   ├── 0001-doom-stm32f429-drm-nommu.patch   # 這個專案對 doomgeneric 做的修改的「可攜記錄」
-│   └── doomgeneric/            # 巢狀 git repo（未登記在 .gitmodules，等同 submodule 的效果）
+│   └── doomgeneric/            # DOOM 原始碼
 │
 ├── buildroot-2026.02/          # `fetch.sh` 解壓出來的 buildroot 樹（.gitignore，不進 git）
 ├── rootfs/                     # `make initromfs` 產生：極簡 romfs，燒進 XIP flash
@@ -167,9 +167,9 @@ DRM/SDL/fbdev 等後端）。
   90 度、塞進 240×320 直向面板，並透過 LTDC 硬體 CLUT 做調色盤轉換（見上面
   「顯示與圖形架構」）
 
-`doomgeneric/doomgeneric/` 是一個**巢狀的 git repo**（有自己的 `.git`），但頂層
-repo 並沒有 `.gitmodules` 登記它 —— 效果類似 submodule（`git status` 會顯示
-`modified: doomgeneric (new commits)`），但沒有走正式的 submodule 流程。
+`doomgeneric/` 是 **git submodule**（`sakinu/doomgeneric`，追蹤 `master`，登記在
+`.gitmodules`）。clone 主 repo 要加 `--recurse-submodules`，或事後執行
+`git submodule update --init`。
 `doomgeneric/0001-doom-stm32f429-drm-nommu.patch` 是這些修改（no-MMU 版
 `Z_Init`、旋轉版 `i_video.c`、`doomgeneric_drm.c` 後端）相對原始 doomgeneric 的
 「可攜記錄」，方便在全新 clone 上重現，但**實際建置永遠是直接編譯

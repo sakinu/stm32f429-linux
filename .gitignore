@@ -13,3 +13,5 @@ knowledge/*
 datasheet/*
 AGENTS.md
 .claude/
+cellphone/lv_port_linux/
+cellphone/tslib/
