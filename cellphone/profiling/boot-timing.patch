@@ -1,0 +1,129 @@
+--- a/src/main.c
++++ b/src/main.c
+@@ -35,6 +35,55 @@
+ static void print_lvgl_version(void);
+ static void print_usage(void);
+ 
++#if LV_DEBUG
++#include <sys/resource.h>
++#include <time.h>
++extern uint64_t perf_now_us(void);
++
++/* Wall-clock instant the process was exec'd, handed over by lvstart via the
++ * environment. Zero when launched directly, in which case the pre-main phase
++ * simply isn't reported -- everything from main() onward still is. */
++uint64_t g_boot_t0;
++
++#define BOOT_PHASE(label, code)                                               \
++    do {                                                                      \
++        uint64_t _p = perf_now_us();                                          \
++        code;                                                                 \
++        uint64_t _d = perf_now_us() - _p;                                     \
++        printf("boot: %-14s %8llu us  (+%llu since exec)\n", label,           \
++               (unsigned long long)_d,                                        \
++               (unsigned long long)(g_boot_t0 ? perf_now_us() - g_boot_t0 : 0));\
++        fflush(stdout);                                                       \
++    } while(0)
++
++static void boot_report_premain(void)
++{
++    const char * t0 = getenv("LV_T0");
++    uint64_t now = perf_now_us();
++    if(t0) g_boot_t0 = strtoull(t0, NULL, 10);
++    if(!g_boot_t0) {
++        printf("boot: (run via lvstart to measure exec + dynamic linking)\n");
++        fflush(stdout);
++        return;
++    }
++    /* Wall-clock covers exec + reading the binary off ext2/SD + ld-musl
++     * relocation; the rusage delta is the CPU half of it, so the difference is
++     * time blocked on the SD card rather than spent linking. */
++    struct rusage ru;
++    getrusage(RUSAGE_SELF, &ru);
++    uint64_t cpu = (uint64_t)ru.ru_utime.tv_sec * 1000000ull + ru.ru_utime.tv_usec
++                 + (uint64_t)ru.ru_stime.tv_sec * 1000000ull + ru.ru_stime.tv_usec;
++    uint64_t wall = now - g_boot_t0;
++    printf("boot: %-14s %8llu us  (cpu %llu us, blocked %llu us)\n", "pre-main",
++           (unsigned long long)wall, (unsigned long long)cpu,
++           (unsigned long long)(wall > cpu ? wall - cpu : 0));
++    fflush(stdout);
++}
++#else
++#define BOOT_PHASE(label, code) do { code; } while(0)
++static void boot_report_premain(void) { }
++#endif
++
+ /* contains the name of the selected backend if user
+  * has specified one on the command line */
+ static char * selected_backend;
+@@ -160,13 +209,17 @@
+ int main(int argc, char ** argv)
+ {
+ 
+-    configure_simulator(argc, argv);
++    boot_report_premain();
++
++    BOOT_PHASE("configure", configure_simulator(argc, argv));
+ 
+     /* Initialize LVGL. */
+-    lv_init();
++    BOOT_PHASE("lv_init", lv_init());
+ 
+     /* Initialize the configured backend */
+-    if(driver_backends_init_backend(selected_backend) == -1) {
++    int _drm_rc;
++    BOOT_PHASE("drm_init", _drm_rc = driver_backends_init_backend(selected_backend));
++    if(_drm_rc == -1) {
+         die("Failed to initialize display backend");
+     }
+     if(settings.rotation) {
+@@ -178,19 +231,23 @@
+ 
+     /* Enable for EVDEV support */
+ #if LV_USE_EVDEV
+-    if(driver_backends_init_backend("EVDEV") == -1) {
++    int _evdev_rc;
++    BOOT_PHASE("evdev_init", _evdev_rc = driver_backends_init_backend("EVDEV"));
++    if(_evdev_rc == -1) {
+         die("Failed to initialize evdev");
+     }
+ #endif
+ 
+ #if LV_USE_TSLIB
+-    if(driver_backends_init_backend("TSLIB") == -1) {
++    int _tslib_rc;
++    BOOT_PHASE("tslib_init", _tslib_rc = driver_backends_init_backend("TSLIB"));
++    if(_tslib_rc == -1) {
+         die("Failed to initialize tslib");
+     }
+ #endif
+ 
+     /*Create a Demo*/
+-    lv_demo_cellphone();
++    BOOT_PHASE("ui_create", lv_demo_cellphone());
+ 
+     /* Enter the run loop of the selected backend */
+     driver_backends_run_loop();
+--- a/src/lib/display_backends/drm.c
++++ b/src/lib/display_backends/drm.c
+@@ -134,6 +134,20 @@
+         /* Returns the time to the next timer execution */
+         idle_time = lv_timer_handler();
+ #if LV_DEBUG
++        /* The first pass through lv_timer_handler is the one that renders the
++         * initial screen and flushes it, so this is time-to-first-frame as the
++         * user perceives it -- the end of the boot sequence main() reports. */
++        {
++            extern uint64_t g_boot_t0;
++            static bool first_done;
++            if(!first_done) {
++                first_done = true;
++                printf("boot: %-14s %8llu us  (+%llu since exec)\n", "first-frame",
++                       (unsigned long long)(perf_now_us() - _t0),
++                       (unsigned long long)(g_boot_t0 ? perf_now_us() - g_boot_t0 : 0));
++                fflush(stdout);
++            }
++        }
+         uint64_t fr = perf_now_us() - _t0;
+         if(g_decode_us + g_fill_us + g_blit_us + g_flush_us > 1000 || g_dma2d_tasks) {  /* frames that redrew */
+             /* decode breakdown: huff+dequant = decode - idct - yuv */

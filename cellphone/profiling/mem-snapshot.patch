@@ -1,0 +1,87 @@
+--- a/src/lib/display_backends/drm.c
++++ b/src/lib/display_backends/drm.c
+@@ -29,6 +29,60 @@
+ #include "../simulator_settings.h"
+ #include "../backends.h"
+ 
++#include <signal.h>
++#include <string.h>
++#include "lvgl/src/core/lv_global.h"
++#include "lvgl/src/stdlib/builtin/lv_tlsf.h"
++#include "lvgl/src/stdlib/builtin/lv_tlsf_private.h"
++#include "lvgl/src/misc/lv_ll.h"
++
++/* Memory snapshot on SIGUSR1 (tools/scenario_mem.py): one line on stderr with
++ * the LVGL TLSF pool totals and a free-block size histogram, printed from the
++ * run loop (not from the handler). SA_RESTART keeps DOOM's waitpid() going. */
++static volatile sig_atomic_t s_memsnap_req;
++static unsigned s_free_hist[8];   /* free blocks <64,<256,<1K,<4K,<16K,<64K,<256K,>= */
++static size_t s_free_max;
++
++static void memsnap_sig(int sig)
++{
++    (void)sig;
++    s_memsnap_req = 1;
++}
++
++static void memsnap_walk(void * ptr, size_t size, int used, void * user)
++{
++    static const size_t lim[7] = { 64, 256, 1024, 4096, 16384, 65536, 262144 };
++    int i = 0;
++
++    (void)ptr; (void)user;
++    if(used) return;
++    while(i < 7 && size >= lim[i]) i++;
++    s_free_hist[i]++;
++    if(size > s_free_max) s_free_max = size;
++}
++
++static void memsnap_print(void)
++{
++    lv_mem_monitor_t m;
++    lv_tlsf_state_t * st = &LV_GLOBAL_DEFAULT()->tlsf_state;
++    lv_pool_t * pool_p;
++
++    lv_mem_monitor(&m);
++    memset(s_free_hist, 0, sizeof(s_free_hist));
++    s_free_max = 0;
++    LV_LL_READ(&st->pool_ll, pool_p) {
++        lv_tlsf_walk_pool(*pool_p, memsnap_walk, NULL);
++    }
++    fprintf(stderr, "LVMEM total=%u used=%u free=%u biggest=%u free_cnt=%u used_cnt=%u "
++            "max_used=%u frag=%u free_hist=%u,%u,%u,%u,%u,%u,%u,%u\n",
++            (unsigned)m.total_size, (unsigned)(m.total_size - m.free_size),
++            (unsigned)m.free_size, (unsigned)m.free_biggest_size, (unsigned)m.free_cnt,
++            (unsigned)m.used_cnt, (unsigned)m.max_used, (unsigned)m.frag_pct,
++            s_free_hist[0], s_free_hist[1], s_free_hist[2], s_free_hist[3],
++            s_free_hist[4], s_free_hist[5], s_free_hist[6], s_free_hist[7]);
++    fflush(stderr);
++}
++
+ /*********************
+  *      DEFINES
+  *********************/
+@@ -108,6 +162,12 @@
+ static void run_loop_drm(void)
+ {
+     uint32_t idle_time;
++    struct sigaction sa;
++
++    memset(&sa, 0, sizeof(sa));
++    sa.sa_handler = memsnap_sig;
++    sa.sa_flags = SA_RESTART;
++    sigaction(SIGUSR1, &sa, NULL);
+ 
+ #if LV_DEBUG
+     extern uint64_t g_io_us, g_io_bytes, g_decode_us, g_blit_us, g_flush_us, g_mcu_cnt, g_img_cnt;
+@@ -133,6 +193,10 @@
+ #endif
+         /* Returns the time to the next timer execution */
+         idle_time = lv_timer_handler();
++        if(s_memsnap_req) {
++            s_memsnap_req = 0;
++            memsnap_print();
++        }
+ #if LV_DEBUG
+         /* The first pass through lv_timer_handler is the one that renders the
+          * initial screen and flushes it, so this is time-to-first-frame as the
