@@ -61,6 +61,9 @@ rootfs-ext2:
 	cp cellphone/build/bin/lvglsim rootfs-ext2
 	cp cellphone/build/bin/doomdrm rootfs-ext2           # Phase-B DOOM on DRM display (double-buffered)
 	cp cellphone/build/bin/doomdrm-single rootfs-ext2    # single-buffer build for A/B comparison
+	[ ! -f cellphone/build/bin/doomdrm-base ] || cp cellphone/build/bin/doomdrm-base rootfs-ext2  # A/B "before" build (profiles/elf/build-doom-base.sh)
+	[ ! -f cellphone/build/bin/sysbench ] || cp cellphone/build/bin/sysbench rootfs-ext2  # built by profiling.sh apply
+	[ ! -f cellphone/build/bin/lvstart ] || cp cellphone/build/bin/lvstart rootfs-ext2  # built by profiling.sh apply
 	cp doomgeneric/doomgeneric/doom1.wad rootfs-ext2     # DOOM shareware IWAD
 	cp $(BUILDROOT_DIR)/output/build/busybox-1.37.0/busybox rootfs-ext2/bin
 	$(BUILDROOT_DIR)/output/host/bin/arm-linux-strip rootfs-ext2/bin/busybox
