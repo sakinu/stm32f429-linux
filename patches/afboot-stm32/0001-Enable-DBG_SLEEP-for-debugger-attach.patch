@@ -1,0 +1,21 @@
+Subject: [PATCH] Enable DBG_SLEEP for debugger attach
+
+Linux idles in WFI. With DBGMCU_CR.DBG_SLEEP cleared (its power-on
+value), HCLK stops in Sleep mode and an SWD attach to the running
+kernel fails with "unable to connect to the target". DBGMCU_CR is
+only cleared by power-on reset, so set it once before the kernel.
+
+---
+--- a/stm32f429i-disco.c	2026-10-15 03:16:13.272720474 +0800
++++ b/stm32f429i-disco.c	2026-10-15 03:16:13.313266832 +0800
+@@ -176,6 +176,10 @@
+ 	usart_setup(usart_base, PLLCLK_HZ/2);
+ 	usart_putch(usart_base, '.');
+ 
++	/* DBGMCU_CR.DBG_SLEEP: keep HCLK running in WFI so a debugger can
++	 * attach to the idle kernel without connect-under-reset. */
++	*(volatile uint32_t *)0xE0042004 |= 1;
++
+ 	start_kernel();
+ 
+ 	return 0;
