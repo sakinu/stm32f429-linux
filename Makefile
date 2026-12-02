@@ -4,7 +4,7 @@ BUILDROOT_DIR := $(ROOT_DIR)/buildroot-$(BUILDROOT_VERSION)
 BUILDROOT_TAR := buildroot-$(BUILDROOT_VERSION).tar.xz
 ASSETS_SRC := cellphone/lv_port_linux/lvgl/demos/cellphone/assets/photos
 
-all: fetch defconfig build rootfs-ext2 doom
+all: fetch defconfig build doom rootfs-ext2
 
 fetch:
 	chmod +x fetch.sh
@@ -59,14 +59,9 @@ rootfs-ext2:
 	mkdir -p rootfs-ext2/bin
 	mkdir -p rootfs-ext2/assets/photos
 	cp cellphone/build/bin/lvglsim rootfs-ext2
-	cp cellphone/build/bin/lvglsim0001 rootfs-ext2
-	cp cellphone/build/bin/lvglsim0002 rootfs-ext2
-	cp cellphone/build/bin/lvglsim0003 rootfs-ext2
-	cp cellphone/build/bin/lvglsim0004 rootfs-ext2
 	cp cellphone/build/bin/doomdrm rootfs-ext2           # Phase-B DOOM on DRM display (double-buffered)
 	cp cellphone/build/bin/doomdrm-single rootfs-ext2    # single-buffer build for A/B comparison
 	cp doomgeneric/doomgeneric/doom1.wad rootfs-ext2     # DOOM shareware IWAD
-	cp cellphone/build/bin/memchild rootfs-ext2          # vfork 2-process RAM-cost experiment child
 	cp $(BUILDROOT_DIR)/output/build/busybox-1.37.0/busybox rootfs-ext2/bin
 	$(BUILDROOT_DIR)/output/host/bin/arm-linux-strip rootfs-ext2/bin/busybox
 	ln -s busybox rootfs-ext2/bin/sh
