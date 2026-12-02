@@ -1,5 +1,5 @@
 diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
-index 0072d6d8e..36ce8eaa7 100644
+index 0072d6d8e..14db83599 100644
 --- a/demos/cellphone/lv_demo_cellphone.c
 +++ b/demos/cellphone/lv_demo_cellphone.c
 @@ -12,6 +12,7 @@
@@ -121,12 +121,290 @@ index 0072d6d8e..36ce8eaa7 100644
      if(lv_obj_has_flag(obj, LV_OBJ_FLAG_CLICKABLE) &&
         !lv_obj_has_class(obj, &lv_buttonmatrix_class)) {
 -        lv_obj_add_style(obj, &s_pressed_style, LV_STATE_PRESSED);
-+        lv_obj_add_style(obj, cellphone_style_pressed(), LV_STATE_PRESSED);
++        cellphone_obj_add_pressed(obj);
      }
  
      uint32_t child_count = lv_obj_get_child_count(obj);
+diff --git a/demos/cellphone/lv_demo_cellphone_calc.c b/demos/cellphone/lv_demo_cellphone_calc.c
+index 27d0e12a6..33d182f92 100644
+--- a/demos/cellphone/lv_demo_cellphone_calc.c
++++ b/demos/cellphone/lv_demo_cellphone_calc.c
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include "lv_demo_cellphone_calc.h"
++#include "lv_demo_cellphone_style.h"
+ 
+ #if LV_USE_DEMO_CELLPHONE
+ 
+@@ -77,7 +78,7 @@ lv_obj_t * cellphone_calc_create(lv_obj_t * parent)
+     int32_t h = CELLPHONE_CONTENT_H;
+ 
+     /* ---- display label ---- */
+-    s_display = cellphone_label(parent, "", CELLPHONE_FONT_LARGE, CELLPHONE_COLOR_TEXT);
++    s_display = cellphone_label_themed(parent, "", CELLPHONE_FONT_ROLE_LARGE, CELLPHONE_FG_TEXT);
+     lv_obj_set_width(s_display, w - 8);
+     lv_obj_set_height(s_display, DISPLAY_H);
+     lv_label_set_long_mode(s_display, LV_LABEL_LONG_CLIP);
+@@ -95,7 +96,8 @@ lv_obj_t * cellphone_calc_create(lv_obj_t * parent)
+         LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST
+     };
+ 
+-    lv_obj_t * keypad = cellphone_obj_fill(parent, CELLPHONE_COLOR_CARD);
++    lv_obj_t * keypad = cellphone_obj_bare(parent);
++    cellphone_obj_set_bg(keypad, CELLPHONE_BG_CARD);
+     lv_obj_set_size(keypad, w, h - DISPLAY_H);
+     lv_obj_align(keypad, LV_ALIGN_BOTTOM_MID, 0, 0);
+     lv_obj_set_layout(keypad, LV_LAYOUT_GRID);
+@@ -345,15 +347,14 @@ static lv_obj_t * calc_key_create(lv_obj_t * parent, const char * text, int32_t
+     lv_obj_remove_style_all(btn);
+     lv_obj_set_grid_cell(btn, LV_GRID_ALIGN_STRETCH, col, col_span,
+                          LV_GRID_ALIGN_STRETCH, row, 1);
+-    lv_obj_set_style_bg_color(btn, CELLPHONE_COLOR_INDICATOR, 0);
+-    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
++    cellphone_obj_set_bg(btn, CELLPHONE_BG_KEY);
+     lv_obj_set_style_radius(btn, 6, 0);
+     lv_obj_set_style_border_width(btn, 0, 0);
+     lv_obj_set_style_shadow_width(btn, 0, 0);
+-    lv_obj_set_style_bg_color(btn, CELLPHONE_COLOR_PRIMARY, LV_STATE_PRESSED);
++    cellphone_obj_add_pressed_accent(btn);
+     lv_obj_add_event_cb(btn, calc_key_event_cb, LV_EVENT_CLICKED, (void *)text);
+ 
+-    lv_obj_t * lbl = cellphone_label(btn, text, CELLPHONE_FONT_NORMAL, CELLPHONE_COLOR_TEXT);
++    lv_obj_t * lbl = cellphone_label_themed(btn, text, CELLPHONE_FONT_ROLE_NORMAL, CELLPHONE_FG_TEXT);
+     lv_obj_center(lbl);
+     lv_obj_set_style_text_color(lbl, lv_color_white(), LV_STATE_PRESSED);
+ 
+diff --git a/demos/cellphone/lv_demo_cellphone_calllog.c b/demos/cellphone/lv_demo_cellphone_calllog.c
+index f88eff661..f603c7619 100644
+--- a/demos/cellphone/lv_demo_cellphone_calllog.c
++++ b/demos/cellphone/lv_demo_cellphone_calllog.c
+@@ -7,6 +7,7 @@
+ 
+ #include "lv_demo_cellphone_calllog.h"
+ #include "lv_demo_cellphone_data.h"
++#include "lv_demo_cellphone_style.h"
+ 
+ #if LV_USE_DEMO_CELLPHONE
+ 
+@@ -16,7 +17,6 @@
+ #define ICON_COL_W      20
+ #define PAD_ROW         2
+ #define PAD_INNER       4
+-#define BORDER_W        1
+ 
+ /**********************
+  *  STATIC PROTOTYPES
+@@ -33,7 +33,8 @@ lv_obj_t * cellphone_calllog_create(lv_obj_t * parent)
+     uint32_t i;
+ 
+     /* scrollable container filling the parent content area */
+-    lv_obj_t * list = cellphone_obj_fill(parent, CELLPHONE_COLOR_BG);
++    lv_obj_t * list = cellphone_obj_bare(parent);
++    cellphone_obj_set_bg(list, CELLPHONE_BG_WALLPAPER);
+     lv_obj_set_size(list, lv_pct(100), lv_pct(100));
+     lv_obj_set_style_pad_all(list, 0, 0);
+     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+@@ -56,11 +57,10 @@ lv_obj_t * cellphone_calllog_create(lv_obj_t * parent)
+ 
+ static lv_obj_t * row_create(lv_obj_t * parent, const cellphone_calllog_entry_t * entry)
+ {
+-    lv_obj_t * row = cellphone_obj_fill(parent, CELLPHONE_COLOR_CARD);
++    lv_obj_t * row = cellphone_obj_bare(parent);
++    cellphone_obj_set_bg(row, CELLPHONE_BG_CARD);
++    cellphone_obj_add_divider(row);
+     lv_obj_set_size(row, lv_pct(100), CELLPHONE_LIST_ROW_H);
+-    lv_obj_set_style_border_color(row, CELLPHONE_COLOR_INDICATOR, 0);
+-    lv_obj_set_style_border_width(row, BORDER_W, 0);
+-    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
+     lv_obj_set_style_pad_left(row, 6, 0);
+     lv_obj_set_style_pad_right(row, 6, 0);
+     lv_obj_set_style_pad_top(row, PAD_ROW, 0);
+@@ -76,13 +76,13 @@ static lv_obj_t * row_create(lv_obj_t * parent, const cellphone_calllog_entry_t
+      * color encodes incoming / outgoing / missed. */
+     const char * sym = entry->dir == CELLPHONE_CALL_MISSED
+                        ? LV_SYMBOL_CLOSE : LV_SYMBOL_CALL;
+-    lv_color_t   sym_color =
+-        entry->dir == CELLPHONE_CALL_INCOMING ? CELLPHONE_COLOR_CALL_GREEN :
+-        entry->dir == CELLPHONE_CALL_OUTGOING ? CELLPHONE_COLOR_PRIMARY    :
+-        entry->dir == CELLPHONE_CALL_MISSED   ? CELLPHONE_COLOR_MISSED_RED :
+-        CELLPHONE_COLOR_TEXT;
++    cellphone_fg_t sym_fg =
++        entry->dir == CELLPHONE_CALL_INCOMING ? CELLPHONE_FG_CALL   :
++        entry->dir == CELLPHONE_CALL_OUTGOING ? CELLPHONE_FG_ACCENT :
++        entry->dir == CELLPHONE_CALL_MISSED   ? CELLPHONE_FG_MISSED :
++        CELLPHONE_FG_TEXT;
+ 
+-    lv_obj_t * icon = cellphone_label(row, sym, CELLPHONE_FONT_NORMAL, sym_color);
++    lv_obj_t * icon = cellphone_label_themed(row, sym, CELLPHONE_FONT_ROLE_NORMAL, sym_fg);
+     lv_obj_set_width(icon, ICON_COL_W);
+     lv_obj_set_style_text_align(icon, LV_TEXT_ALIGN_CENTER, 0);
+ 
+@@ -97,14 +97,14 @@ static lv_obj_t * row_create(lv_obj_t * parent, const cellphone_calllog_entry_t
+     lv_obj_clear_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+ 
+     /* contact name */
+-    lv_obj_t * name_lbl = cellphone_label(col, entry->name,
+-                                          CELLPHONE_FONT_NORMAL, CELLPHONE_COLOR_TEXT);
++    lv_obj_t * name_lbl = cellphone_label_themed(col, entry->name,
++                                                 CELLPHONE_FONT_ROLE_NORMAL, CELLPHONE_FG_TEXT);
+     lv_label_set_long_mode(name_lbl, LV_LABEL_LONG_CLIP);
+     lv_obj_set_width(name_lbl, lv_pct(100));
+ 
+     /* time stamp */
+-    lv_obj_t * time_lbl = cellphone_label(col, entry->time,
+-                                          CELLPHONE_FONT_SM, CELLPHONE_COLOR_TEXT_SEC);
++    lv_obj_t * time_lbl = cellphone_label_themed(col, entry->time,
++                                                 CELLPHONE_FONT_ROLE_SM, CELLPHONE_FG_TEXT_SEC);
+     lv_label_set_long_mode(time_lbl, LV_LABEL_LONG_CLIP);
+     lv_obj_set_width(time_lbl, lv_pct(100));
+ 
+diff --git a/demos/cellphone/lv_demo_cellphone_dialer.c b/demos/cellphone/lv_demo_cellphone_dialer.c
+index c228cfd09..5ab995b8a 100644
+--- a/demos/cellphone/lv_demo_cellphone_dialer.c
++++ b/demos/cellphone/lv_demo_cellphone_dialer.c
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include "lv_demo_cellphone_dialer.h"
++#include "lv_demo_cellphone_style.h"
+ 
+ #if LV_USE_DEMO_CELLPHONE
+ 
+@@ -31,8 +32,8 @@ static void incall_delete_cb(lv_event_t * e);
+ static void timer_cb(lv_timer_t * t);
+ static void update_number_display(void);
+ static lv_obj_t * action_button(lv_obj_t * parent, int32_t w, int32_t h,
+-                                lv_color_t bg, lv_color_t fg,
+-                                const lv_font_t * font, const char * text,
++                                cellphone_bg_t bg, cellphone_fg_t fg,
++                                cellphone_font_role_t font, const char * text,
+                                 lv_event_cb_t cb);
+ static lv_obj_t * dialer_key_create(lv_obj_t * parent, const char * text, int32_t col, int32_t row);
+ 
+@@ -69,7 +70,7 @@ lv_obj_t * cellphone_dialer_create(lv_obj_t * parent)
+     int32_t w = CELLPHONE_CONTENT_W;
+ 
+     /* --- number display --- */
+-    s_number_label = cellphone_label(parent, "", CELLPHONE_FONT_LARGE, CELLPHONE_COLOR_TEXT);
++    s_number_label = cellphone_label_themed(parent, "", CELLPHONE_FONT_ROLE_LARGE, CELLPHONE_FG_TEXT);
+     lv_obj_set_width(s_number_label, w - 16);
+     lv_label_set_long_mode(s_number_label, LV_LABEL_LONG_CLIP);
+     lv_obj_set_style_text_align(s_number_label, LV_TEXT_ALIGN_RIGHT, 0);
+@@ -124,12 +125,12 @@ lv_obj_t * cellphone_dialer_create(lv_obj_t * parent)
+     lv_obj_clear_flag(bottom, LV_OBJ_FLAG_SCROLLABLE);
+ 
+     action_button(bottom, w / 3, bottom_h - 4,
+-                  CELLPHONE_COLOR_CARD, CELLPHONE_COLOR_TEXT,
+-                  CELLPHONE_FONT_HEADING, LV_SYMBOL_BACKSPACE, delete_cb);
++                  CELLPHONE_BG_CARD, CELLPHONE_FG_TEXT,
++                  CELLPHONE_FONT_ROLE_HEADING, LV_SYMBOL_BACKSPACE, delete_cb);
+ 
+     action_button(bottom, w * 2 / 3 - 8, bottom_h - 4,
+-                  CELLPHONE_COLOR_CALL_GREEN, lv_color_white(),
+-                  CELLPHONE_FONT_HEADING, LV_SYMBOL_CALL " Call", call_cb);
++                  CELLPHONE_BG_CALL, CELLPHONE_FG_WHITE,
++                  CELLPHONE_FONT_ROLE_HEADING, LV_SYMBOL_CALL " Call", call_cb);
+ 
+     return parent;
+ }
+@@ -139,18 +140,18 @@ lv_obj_t * cellphone_dialer_create(lv_obj_t * parent)
+  **********************/
+ 
+ static lv_obj_t * action_button(lv_obj_t * parent, int32_t w, int32_t h,
+-                                lv_color_t bg, lv_color_t fg,
+-                                const lv_font_t * font, const char * text,
++                                cellphone_bg_t bg, cellphone_fg_t fg,
++                                cellphone_font_role_t font, const char * text,
+                                 lv_event_cb_t cb)
+ {
+     lv_obj_t * btn = lv_button_create(parent);
+     lv_obj_set_size(btn, w, h);
+-    cellphone_obj_paint_fill(btn, bg);
++    cellphone_obj_set_bg(btn, bg);
+     lv_obj_set_style_radius(btn, 8, 0);
+     lv_obj_set_style_shadow_width(btn, 0, 0);
+     lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, NULL);
+ 
+-    lv_obj_center(cellphone_label(btn, text, font, fg));
++    lv_obj_center(cellphone_label_themed(btn, text, font, fg));
+ 
+     return btn;
+ }
+@@ -161,14 +162,13 @@ static lv_obj_t * dialer_key_create(lv_obj_t * parent, const char * text, int32_
+     lv_obj_remove_style_all(btn);
+     lv_obj_set_grid_cell(btn, LV_GRID_ALIGN_STRETCH, col, 1,
+                          LV_GRID_ALIGN_STRETCH, row, 1);
+-    lv_obj_set_style_bg_color(btn, CELLPHONE_COLOR_CARD, 0);
+-    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
++    cellphone_obj_set_bg(btn, CELLPHONE_BG_CARD);
+     lv_obj_set_style_radius(btn, 8, 0);
+     lv_obj_set_style_border_width(btn, 0, 0);
+     lv_obj_set_style_shadow_width(btn, 0, 0);
+     lv_obj_add_event_cb(btn, keypad_cb, LV_EVENT_CLICKED, (void *)text);
+ 
+-    lv_obj_t * lbl = cellphone_label(btn, text, CELLPHONE_FONT_LARGE, CELLPHONE_COLOR_TEXT);
++    lv_obj_t * lbl = cellphone_label_themed(btn, text, CELLPHONE_FONT_ROLE_LARGE, CELLPHONE_FG_TEXT);
+     lv_obj_center(lbl);
+ 
+     return btn;
+@@ -261,8 +261,8 @@ static lv_obj_t * incall_create(lv_obj_t * parent)
+     const char * num_text = s_call_number ? s_call_number : "";
+ 
+     /* "Calling..." label */
+-    lv_obj_t * lbl_status = cellphone_label(parent, "Calling...",
+-                                            CELLPHONE_FONT_NORMAL, CELLPHONE_COLOR_TEXT_SEC);
++    lv_obj_t * lbl_status = cellphone_label_themed(parent, "Calling...",
++                                                   CELLPHONE_FONT_ROLE_NORMAL, CELLPHONE_FG_TEXT_SEC);
+     lv_obj_align(lbl_status, LV_ALIGN_TOP_MID, 0, 16);
+ 
+     /* When a contact name is known, render it big and the number small
+@@ -270,33 +270,33 @@ static lv_obj_t * incall_create(lv_obj_t * parent)
+      * of digits. Keypad path keeps the digits-only layout it always had. */
+     int32_t time_y;
+     if(s_call_name) {
+-        lv_obj_t * lbl_name = cellphone_label(parent, s_call_name,
+-                                              CELLPHONE_FONT_LARGE, CELLPHONE_COLOR_TEXT);
++        lv_obj_t * lbl_name = cellphone_label_themed(parent, s_call_name,
++                                                     CELLPHONE_FONT_ROLE_LARGE, CELLPHONE_FG_TEXT);
+         lv_obj_align(lbl_name, LV_ALIGN_TOP_MID, 0, 40);
+ 
+-        lv_obj_t * lbl_num = cellphone_label(parent, num_text,
+-                                             CELLPHONE_FONT_NORMAL, CELLPHONE_COLOR_TEXT_SEC);
++        lv_obj_t * lbl_num = cellphone_label_themed(parent, num_text,
++                                                    CELLPHONE_FONT_ROLE_NORMAL, CELLPHONE_FG_TEXT_SEC);
+         lv_obj_align(lbl_num, LV_ALIGN_TOP_MID, 0, 68);
+         time_y = 96;
+     }
+     else {
+-        lv_obj_t * lbl_num = cellphone_label(parent, num_text,
+-                                             CELLPHONE_FONT_LARGE, CELLPHONE_COLOR_TEXT);
++        lv_obj_t * lbl_num = cellphone_label_themed(parent, num_text,
++                                                    CELLPHONE_FONT_ROLE_LARGE, CELLPHONE_FG_TEXT);
+         lv_obj_align(lbl_num, LV_ALIGN_TOP_MID, 0, 40);
+         time_y = 72;
+     }
+ 
+     /* elapsed time */
+-    s_time_label = cellphone_label(parent, "00:00",
+-                                   CELLPHONE_FONT_HEADING, CELLPHONE_COLOR_TEXT_SEC);
++    s_time_label = cellphone_label_themed(parent, "00:00",
++                                          CELLPHONE_FONT_ROLE_HEADING, CELLPHONE_FG_TEXT_SEC);
+     lv_obj_align(s_time_label, LV_ALIGN_TOP_MID, 0, time_y);
+ 
+     /* 1-second timer for elapsed time */
+     s_call_timer = lv_timer_create(timer_cb, 1000, NULL);
+ 
+     lv_obj_t * btn_end = action_button(parent, w / 2, 36,
+-                                       CELLPHONE_COLOR_CALL_RED, lv_color_white(),
+-                                       CELLPHONE_FONT_NORMAL,
++                                       CELLPHONE_BG_END_CALL, CELLPHONE_FG_WHITE,
++                                       CELLPHONE_FONT_ROLE_NORMAL,
+                                        LV_SYMBOL_CALL " End Call", end_call_cb);
+     lv_obj_align(btn_end, LV_ALIGN_BOTTOM_MID, 0, -12);
+     lv_obj_set_style_radius(btn_end, 18, 0);
 diff --git a/demos/cellphone/lv_demo_cellphone_home.c b/demos/cellphone/lv_demo_cellphone_home.c
-index a4858a325..ceb0cf9fd 100644
+index a4858a325..caa7dfb9b 100644
 --- a/demos/cellphone/lv_demo_cellphone_home.c
 +++ b/demos/cellphone/lv_demo_cellphone_home.c
 @@ -6,6 +6,7 @@
@@ -220,7 +498,7 @@ index a4858a325..ceb0cf9fd 100644
  
 -        lv_obj_set_style_bg_color(dot, color, 0);
 -        lv_obj_set_style_bg_opa(dot, opa, 0);
-+        cellphone_obj_set_bg(dot, active ? CELLPHONE_BG_DOT_ACTIVE : CELLPHONE_BG_DOT);
++        cellphone_obj_set_bg(dot, active ? CELLPHONE_BG_ACCENT : CELLPHONE_BG_DOT);
  
          if(animated) {
              cellphone_anim_run(dot, cellphone_anim_set_width_cb,
@@ -255,6 +533,107 @@ index a4858a325..ceb0cf9fd 100644
  /* True while any pointer device is pressed (finger still on screen). */
  static bool home_pointer_pressed(void)
  {
+diff --git a/demos/cellphone/lv_demo_cellphone_music.c b/demos/cellphone/lv_demo_cellphone_music.c
+index b42b066c4..c9e65c83e 100644
+--- a/demos/cellphone/lv_demo_cellphone_music.c
++++ b/demos/cellphone/lv_demo_cellphone_music.c
+@@ -11,6 +11,7 @@
+ 
+ #include "lv_demo_cellphone_music.h"
+ #include "lv_demo_cellphone_data.h"
++#include "lv_demo_cellphone_style.h"
+ 
+ #if LV_USE_DEMO_CELLPHONE
+ 
+@@ -55,7 +56,7 @@ lv_obj_t * cellphone_music_create(lv_obj_t * parent)
+ 
+     lv_obj_t * list = lv_list_create(parent);
+     lv_obj_set_size(list, CELLPHONE_CONTENT_W, CELLPHONE_CONTENT_H);
+-    lv_obj_set_style_bg_color(list, CELLPHONE_COLOR_BG, 0);
++    cellphone_obj_set_bg(list, CELLPHONE_BG_WALLPAPER);
+     lv_list_add_text(list, "Music");
+ 
+     uint32_t i;
+@@ -89,10 +90,10 @@ static lv_obj_t * transport_button(lv_obj_t * row, const char * symbol,
+ {
+     lv_obj_t * btn = lv_button_create(row);
+     lv_obj_set_size(btn, CELLPHONE_BTN_MIN, CELLPHONE_BTN_MIN);
+-    lv_obj_set_style_bg_color(btn, CELLPHONE_COLOR_PRIMARY, 0);
++    cellphone_obj_set_bg(btn, CELLPHONE_BG_ACCENT);
+     lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, NULL);
+ 
+-    lv_obj_center(cellphone_label(btn, symbol, CELLPHONE_FONT_NORMAL, lv_color_white()));
++    lv_obj_center(cellphone_label_themed(btn, symbol, CELLPHONE_FONT_ROLE_NORMAL, CELLPHONE_FG_WHITE));
+ 
+     return btn;
+ }
+@@ -221,7 +222,7 @@ static lv_obj_t * now_playing_create(lv_obj_t * parent)
+     const cellphone_track_t * tracks = cellphone_data_tracks();
+     const cellphone_track_t * t = &tracks[s_current_track];
+ 
+-    cellphone_obj_paint_fill(parent, CELLPHONE_COLOR_BG);
++    /* No fill: the screen behind already paints the wallpaper. */
+     lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
+     lv_obj_set_flex_align(parent, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+     lv_obj_set_style_pad_all(parent, 10, 0);
+@@ -238,30 +239,30 @@ static lv_obj_t * now_playing_create(lv_obj_t * parent)
+         lv_obj_set_style_radius(s_album_art, 12, 0);
+         lv_obj_clear_flag(s_album_art, LV_OBJ_FLAG_SCROLLABLE);
+ 
+-        lv_obj_t * note_lbl = cellphone_label(s_album_art, LV_SYMBOL_AUDIO,
+-                                              CELLPHONE_FONT_CLOCK, lv_color_white());
++        lv_obj_t * note_lbl = cellphone_label_themed(s_album_art, LV_SYMBOL_AUDIO,
++                                                     CELLPHONE_FONT_ROLE_CLOCK, CELLPHONE_FG_WHITE);
+         lv_obj_set_style_text_opa(note_lbl, LV_OPA_60, 0);
+         lv_obj_center(note_lbl);
+     }
+ 
+     /* album name */
+-    s_album_label = cellphone_label(parent, t->album,
+-                                    CELLPHONE_FONT_SM, CELLPHONE_COLOR_TEXT_SEC);
++    s_album_label = cellphone_label_themed(parent, t->album,
++                                           CELLPHONE_FONT_ROLE_SM, CELLPHONE_FG_TEXT_SEC);
+     lv_obj_set_style_text_letter_space(s_album_label, 1, 0);
+ 
+     /* track title */
+-    s_title_label = cellphone_label(parent, t->title,
+-                                    CELLPHONE_FONT_HEADING, CELLPHONE_COLOR_TEXT);
++    s_title_label = cellphone_label_themed(parent, t->title,
++                                           CELLPHONE_FONT_ROLE_HEADING, CELLPHONE_FG_TEXT);
+ 
+     /* artist */
+-    s_artist_label = cellphone_label(parent, t->artist,
+-                                     CELLPHONE_FONT_NORMAL, CELLPHONE_COLOR_TEXT_SEC);
++    s_artist_label = cellphone_label_themed(parent, t->artist,
++                                            CELLPHONE_FONT_ROLE_NORMAL, CELLPHONE_FG_TEXT_SEC);
+ 
+     /* progress slider */
+     s_slider = lv_slider_create(parent);
+     lv_obj_set_width(s_slider, CELLPHONE_CONTENT_W - 40);
+-    lv_obj_set_style_bg_color(s_slider, CELLPHONE_COLOR_PRIMARY, LV_PART_INDICATOR);
+-    lv_obj_set_style_bg_color(s_slider, CELLPHONE_COLOR_PRIMARY, LV_PART_KNOB);
++    cellphone_obj_add_bg(s_slider, CELLPHONE_BG_ACCENT, LV_PART_INDICATOR);
++    cellphone_obj_add_bg(s_slider, CELLPHONE_BG_ACCENT, LV_PART_KNOB);
+     lv_slider_set_range(s_slider, 0, (int32_t)t->duration_sec);
+     lv_slider_set_value(s_slider, 0, LV_ANIM_OFF);
+     lv_obj_remove_flag(s_slider, LV_OBJ_FLAG_CLICKABLE);
+@@ -274,12 +275,12 @@ static lv_obj_t * now_playing_create(lv_obj_t * parent)
+ 
+     char buf[32];
+ 
+-    s_elapsed_label = cellphone_label(time_row, "0:00",
+-                                      CELLPHONE_FONT_SM, CELLPHONE_COLOR_TEXT_SEC);
++    s_elapsed_label = cellphone_label_themed(time_row, "0:00",
++                                             CELLPHONE_FONT_ROLE_SM, CELLPHONE_FG_TEXT_SEC);
+ 
+     format_time(t->duration_sec, buf, sizeof(buf));
+-    s_duration_label = cellphone_label(time_row, buf,
+-                                       CELLPHONE_FONT_SM, CELLPHONE_COLOR_TEXT_SEC);
++    s_duration_label = cellphone_label_themed(time_row, buf,
++                                              CELLPHONE_FONT_ROLE_SM, CELLPHONE_FG_TEXT_SEC);
+ 
+     /* control buttons row */
+     lv_obj_t * ctrl_row = cellphone_obj_bare(parent);
 diff --git a/demos/cellphone/lv_demo_cellphone_navbar.c b/demos/cellphone/lv_demo_cellphone_navbar.c
 index 792219c42..a7e22016d 100644
 --- a/demos/cellphone/lv_demo_cellphone_navbar.c
@@ -308,6 +687,171 @@ index 792219c42..a7e22016d 100644
      lv_obj_set_pos(bar, 0, CELLPHONE_NAVBAR_Y);
      lv_obj_set_size(bar, CELLPHONE_HOR_RES, CELLPHONE_NAVBAR_H);
      lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+diff --git a/demos/cellphone/lv_demo_cellphone_settings.c b/demos/cellphone/lv_demo_cellphone_settings.c
+index 9614a29b2..131305b1c 100644
+--- a/demos/cellphone/lv_demo_cellphone_settings.c
++++ b/demos/cellphone/lv_demo_cellphone_settings.c
+@@ -6,6 +6,7 @@
+ 
+ #include "lv_demo_cellphone_settings.h"
+ #include "lv_demo_cellphone.h"
++#include "lv_demo_cellphone_style.h"
+ #if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
+     #include "lv_demo_cellphone_skin.h"
+ #endif
+@@ -28,7 +29,7 @@ static lv_obj_t * setting_dropdown(lv_obj_t * page, const char * label,
+                                    const char * opts, uint32_t selected,
+                                    lv_event_cb_t cb);
+ static lv_obj_t * page_label(lv_obj_t * parent, const char * text,
+-                             const lv_font_t * font);
++                             cellphone_font_role_t font);
+ static lv_obj_t * make_time_roller(lv_obj_t * parent, uint32_t mod);
+ static void style_dropdown_list(lv_obj_t * dd);
+ static void dropdown_ready_cb(lv_event_t * e);
+@@ -84,7 +85,7 @@ lv_obj_t * cellphone_settings_create(lv_obj_t * parent)
+     /* Set the font on the menu so all internal widgets (header labels,
+      * page titles, back button text) inherit the vec font instead of
+      * the zero-glyph LV_FONT_DEFAULT stub. */
+-    lv_obj_set_style_text_font(menu, CELLPHONE_FONT_NORMAL, 0);
++    cellphone_obj_add_font(menu, CELLPHONE_FONT_ROLE_NORMAL, 0);
+ 
+     /* Create sub-pages */
+     lv_obj_t * display_page   = create_display_page(menu);
+@@ -166,11 +167,11 @@ void cellphone_settings_refresh_state_restore(uint32_t state)
+  * text color, so we set only text + font. Centralizing the create+set+font
+  * triple removes the rote boilerplate that crowded the page builders. */
+ static lv_obj_t * page_label(lv_obj_t * parent, const char * text,
+-                             const lv_font_t * font)
++                             cellphone_font_role_t font)
+ {
+     lv_obj_t * lbl = lv_label_create(parent);
+     lv_label_set_text(lbl, text);
+-    lv_obj_set_style_text_font(lbl, font, 0);
++    cellphone_obj_add_font(lbl, font, 0);
+     return lbl;
+ }
+ 
+@@ -178,8 +179,8 @@ static lv_obj_t * create_menu_item(lv_obj_t * parent, const char * icon,
+                                    const char * text)
+ {
+     lv_obj_t * cont = lv_menu_cont_create(parent);
+-    page_label(cont, icon, CELLPHONE_FONT_NORMAL);
+-    page_label(cont, text, CELLPHONE_FONT_NORMAL);
++    page_label(cont, icon, CELLPHONE_FONT_ROLE_NORMAL);
++    page_label(cont, text, CELLPHONE_FONT_ROLE_NORMAL);
+     return cont;
+ }
+ 
+@@ -188,7 +189,7 @@ static lv_obj_t * create_display_page(lv_obj_t * menu)
+     lv_obj_t * page = lv_menu_page_create(menu, "Display");
+ 
+     lv_obj_t * cont = lv_menu_cont_create(page);
+-    page_label(cont, "Brightness", CELLPHONE_FONT_SM);
++    page_label(cont, "Brightness", CELLPHONE_FONT_ROLE_SM);
+ 
+     lv_obj_t * slider = lv_slider_create(cont);
+     lv_slider_set_range(slider, 0, 100);
+@@ -219,7 +220,7 @@ static lv_obj_t * create_sound_page(lv_obj_t * menu)
+     lv_obj_t * page = lv_menu_page_create(menu, "Sound");
+ 
+     lv_obj_t * cont = lv_menu_cont_create(page);
+-    page_label(cont, "Volume", CELLPHONE_FONT_SM);
++    page_label(cont, "Volume", CELLPHONE_FONT_ROLE_SM);
+ 
+     lv_obj_t * slider = lv_slider_create(cont);
+     lv_slider_set_range(slider, 0, 100);
+@@ -234,7 +235,7 @@ static lv_obj_t * create_wallpaper_page(lv_obj_t * menu)
+     lv_obj_t * page = lv_menu_page_create(menu, "Wallpaper");
+ 
+     lv_obj_t * cont = lv_menu_cont_create(page);
+-    lv_obj_t * lbl = page_label(cont, "Choose color", CELLPHONE_FONT_SM);
++    lv_obj_t * lbl = page_label(cont, "Choose color", CELLPHONE_FONT_ROLE_SM);
+     lv_obj_set_width(lbl, lv_pct(100));
+ 
+     /* Color swatch buttons: sage / warm tan / slate -- earth tones that fit
+@@ -270,8 +271,8 @@ static lv_obj_t * make_time_roller(lv_obj_t * parent, uint32_t mod)
+     lv_roller_set_options(roller, opts, LV_ROLLER_MODE_INFINITE);
+     lv_roller_set_visible_row_count(roller, 3);
+     lv_obj_set_width(roller, 50);
+-    lv_obj_set_style_text_font(roller, CELLPHONE_FONT_LARGE, 0);
+-    lv_obj_set_style_text_font(roller, CELLPHONE_FONT_LARGE, LV_PART_SELECTED);
++    cellphone_obj_add_font(roller, CELLPHONE_FONT_ROLE_LARGE, 0);
++    cellphone_obj_add_font(roller, CELLPHONE_FONT_ROLE_LARGE, LV_PART_SELECTED);
+     return roller;
+ }
+ 
+@@ -283,7 +284,7 @@ static lv_obj_t * create_time_page(lv_obj_t * menu)
+     lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_COLUMN);
+     lv_obj_set_style_pad_row(cont, 8, 0);
+ 
+-    page_label(cont, "Set Time", CELLPHONE_FONT_HEADING);
++    page_label(cont, "Set Time", CELLPHONE_FONT_ROLE_HEADING);
+ 
+     /* Hour / Minute roller row */
+     lv_obj_t * roller_row = lv_obj_create(cont);
+@@ -294,7 +295,7 @@ static lv_obj_t * create_time_page(lv_obj_t * menu)
+     lv_obj_set_style_pad_column(roller_row, 8, 0);
+ 
+     make_time_roller(roller_row, 24);
+-    page_label(roller_row, ":", CELLPHONE_FONT_LARGE);
++    page_label(roller_row, ":", CELLPHONE_FONT_ROLE_LARGE);
+     make_time_roller(roller_row, 60);
+ 
+     /* Note: rollers are display-only for now -- in a real phone they
+@@ -310,12 +311,12 @@ static lv_obj_t * create_about_page(lv_obj_t * menu)
+     lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_COLUMN);
+     lv_obj_set_style_pad_row(cont, 6, 0);
+ 
+-    page_label(cont, "Cell Phone Demo v1.0",  CELLPHONE_FONT_SM);
+-    page_label(cont, "LVGL " LVGL_VERSION_INFO, CELLPHONE_FONT_SM);
++    page_label(cont, "Cell Phone Demo v1.0",  CELLPHONE_FONT_ROLE_SM);
++    page_label(cont, "LVGL " LVGL_VERSION_INFO, CELLPHONE_FONT_ROLE_SM);
+ 
+     char res_text[32];
+     lv_snprintf(res_text, sizeof(res_text), "%dx%d", CELLPHONE_HOR_RES, CELLPHONE_VER_RES);
+-    page_label(cont, res_text, CELLPHONE_FONT_SM);
++    page_label(cont, res_text, CELLPHONE_FONT_ROLE_SM);
+ 
+     return page;
+ }
+@@ -364,11 +365,11 @@ static lv_obj_t * setting_dropdown(lv_obj_t * page, const char * label,
+                                    lv_event_cb_t cb)
+ {
+     lv_obj_t * cont = lv_menu_cont_create(page);
+-    page_label(cont, label, CELLPHONE_FONT_SM);
++    page_label(cont, label, CELLPHONE_FONT_ROLE_SM);
+ 
+     lv_obj_t * dd = lv_dropdown_create(cont);
+     lv_obj_set_flex_grow(dd, 1);
+-    lv_obj_set_style_text_font(dd, CELLPHONE_FONT_SM, 0);
++    cellphone_obj_add_font(dd, CELLPHONE_FONT_ROLE_SM, 0);
+     lv_obj_set_style_text_letter_space(dd, 1, 0);
+     lv_dropdown_set_options(dd, opts);
+     lv_dropdown_set_selected(dd, selected);
+@@ -411,20 +412,19 @@ static void style_dropdown_list(lv_obj_t * dd)
+     lv_obj_t * list = lv_dropdown_get_list(dd);
+     if(list == NULL) return;
+ 
+-    const lv_font_t * font = CELLPHONE_FONT_SM;
+     lv_obj_t * label = lv_obj_get_child(list, 0);
+ 
+     /* Set font on the list (LV_PART_MAIN for normal items,
+      * LV_PART_SELECTED for the highlighted item overlay). */
+-    lv_obj_set_style_text_font(list, font, 0);
+-    lv_obj_set_style_text_font(list, font, LV_PART_SELECTED);
++    cellphone_obj_add_font(list, CELLPHONE_FONT_ROLE_SM, 0);
++    cellphone_obj_add_font(list, CELLPHONE_FONT_ROLE_SM, LV_PART_SELECTED);
+     lv_obj_set_style_text_letter_space(list, 1, 0);
+     lv_obj_set_style_text_letter_space(list, 1, LV_PART_SELECTED);
+ 
+     /* Also set font directly on the label child so it does not
+      * fall back to the zero-glyph LV_FONT_DEFAULT stub. */
+     if(label) {
+-        lv_obj_set_style_text_font(label, font, 0);
++        cellphone_obj_add_font(label, CELLPHONE_FONT_ROLE_SM, 0);
+         lv_obj_set_style_text_letter_space(label, 1, 0);
+     }
+ }
 diff --git a/demos/cellphone/lv_demo_cellphone_statusbar.c b/demos/cellphone/lv_demo_cellphone_statusbar.c
 index fb5e6cd60..b77ef6b11 100644
 --- a/demos/cellphone/lv_demo_cellphone_statusbar.c
@@ -342,10 +886,10 @@ index fb5e6cd60..b77ef6b11 100644
      /* Timer to update clock once per minute */
 diff --git a/demos/cellphone/lv_demo_cellphone_style.c b/demos/cellphone/lv_demo_cellphone_style.c
 new file mode 100644
-index 000000000..4e83d7942
+index 000000000..2784e9bd9
 --- /dev/null
 +++ b/demos/cellphone/lv_demo_cellphone_style.c
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,145 @@
 +/**
 + * @file lv_demo_cellphone_style.c
 + *
@@ -361,7 +905,9 @@ index 000000000..4e83d7942
 +static lv_style_t s_bg[CELLPHONE_BG_COUNT];
 +static lv_style_t s_fg[CELLPHONE_FG_COUNT];
 +static lv_style_t s_font[CELLPHONE_FONT_ROLE_COUNT];
++static lv_style_t s_divider;
 +static lv_style_t s_pressed;
++static lv_style_t s_pressed_accent;
 +static bool s_inited;
 +
 +static void styles_init(void)
@@ -370,7 +916,9 @@ index 000000000..4e83d7942
 +    for(uint32_t i = 0; i < CELLPHONE_BG_COUNT; i++) lv_style_init(&s_bg[i]);
 +    for(uint32_t i = 0; i < CELLPHONE_FG_COUNT; i++) lv_style_init(&s_fg[i]);
 +    for(uint32_t i = 0; i < CELLPHONE_FONT_ROLE_COUNT; i++) lv_style_init(&s_font[i]);
++    lv_style_init(&s_divider);
 +    lv_style_init(&s_pressed);
++    lv_style_init(&s_pressed_accent);
 +    s_inited = true;
 +}
 +
@@ -405,10 +953,18 @@ index 000000000..4e83d7942
 +    set_grad(CELLPHONE_BG_NAVBAR, t->navbar_grad, t->navbar);
 +    set_fill(CELLPHONE_BG_TAB_ACTIVE, lv_color_mix(t->primary, t->navbar, LV_OPA_40), LV_OPA_COVER);
 +    set_fill(CELLPHONE_BG_DOT, t->indicator, LV_OPA_70);
-+    set_fill(CELLPHONE_BG_DOT_ACTIVE, t->primary, LV_OPA_COVER);
++    set_fill(CELLPHONE_BG_CARD, t->card, LV_OPA_COVER);
++    set_fill(CELLPHONE_BG_KEY, t->indicator, LV_OPA_COVER);
++    set_fill(CELLPHONE_BG_ACCENT, t->primary, LV_OPA_COVER);
++    set_fill(CELLPHONE_BG_CALL, t->call_green, LV_OPA_COVER);
++    set_fill(CELLPHONE_BG_END_CALL, t->call_red, LV_OPA_COVER);
 +
 +    lv_style_set_text_color(&s_fg[CELLPHONE_FG_TEXT], t->text);
 +    lv_style_set_text_color(&s_fg[CELLPHONE_FG_TEXT_SEC], t->text_sec);
++    lv_style_set_text_color(&s_fg[CELLPHONE_FG_ACCENT], t->primary);
++    lv_style_set_text_color(&s_fg[CELLPHONE_FG_CALL], t->call_green);
++    lv_style_set_text_color(&s_fg[CELLPHONE_FG_MISSED], t->missed_red);
++    lv_style_set_text_color(&s_fg[CELLPHONE_FG_WHITE], lv_color_white());
 +
 +    lv_style_set_text_font(&s_font[CELLPHONE_FONT_ROLE_SM], t->font_sm);
 +    lv_style_set_text_font(&s_font[CELLPHONE_FONT_ROLE_NORMAL], t->font_normal);
@@ -418,12 +974,19 @@ index 000000000..4e83d7942
 +
 +    lv_style_set_bg_color(&s_pressed, t->text);
 +    lv_style_set_bg_opa(&s_pressed, LV_OPA_20);
++    lv_style_set_bg_color(&s_pressed_accent, t->primary);
++    lv_style_set_bg_opa(&s_pressed_accent, LV_OPA_20);
++
++    lv_style_set_border_color(&s_divider, t->indicator);
++    lv_style_set_border_width(&s_divider, 1);
++    lv_style_set_border_side(&s_divider, LV_BORDER_SIDE_BOTTOM);
 +}
 +
 +void cellphone_obj_set_bg(lv_obj_t * obj, cellphone_bg_t role)
 +{
 +    for(uint32_t i = 0; i < obj->style_cnt; i++) {
 +        const lv_style_t * old = obj->styles[i].style;
++        if(obj->styles[i].selector != 0) continue;
 +        for(uint32_t r = 0; r < CELLPHONE_BG_COUNT; r++) {
 +            if(old != &s_bg[r]) continue;
 +            if(r != role) lv_obj_replace_style(obj, old, &s_bg[role], 0);
@@ -443,18 +1006,41 @@ index 000000000..4e83d7942
 +    return lbl;
 +}
 +
-+const lv_style_t * cellphone_style_pressed(void)
++void cellphone_obj_add_bg(lv_obj_t * obj, cellphone_bg_t role, lv_style_selector_t selector)
 +{
-+    return &s_pressed;
++    lv_obj_add_style(obj, &s_bg[role], selector);
++}
++
++void cellphone_obj_add_font(lv_obj_t * obj, cellphone_font_role_t font, lv_style_selector_t selector)
++{
++    lv_obj_add_style(obj, &s_font[font], selector);
++}
++
++void cellphone_obj_add_divider(lv_obj_t * obj)
++{
++    lv_obj_add_style(obj, &s_divider, 0);
++}
++
++void cellphone_obj_add_pressed_accent(lv_obj_t * obj)
++{
++    lv_obj_add_style(obj, &s_pressed_accent, LV_STATE_PRESSED);
++}
++
++void cellphone_obj_add_pressed(lv_obj_t * obj)
++{
++    for(uint32_t i = 0; i < obj->style_cnt; i++) {
++        if(obj->styles[i].style == &s_pressed_accent) return;
++    }
++    lv_obj_add_style(obj, &s_pressed, LV_STATE_PRESSED);
 +}
 +
 +#endif /* LV_USE_DEMO_CELLPHONE */
 diff --git a/demos/cellphone/lv_demo_cellphone_style.h b/demos/cellphone/lv_demo_cellphone_style.h
 new file mode 100644
-index 000000000..d1c6a0c79
+index 000000000..15eb549c5
 --- /dev/null
 +++ b/demos/cellphone/lv_demo_cellphone_style.h
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,92 @@
 +/**
 + * @file lv_demo_cellphone_style.h
 + *
@@ -485,8 +1071,12 @@ index 000000000..d1c6a0c79
 +    CELLPHONE_BG_STATUSBAR,
 +    CELLPHONE_BG_NAVBAR,        /* also section headers */
 +    CELLPHONE_BG_TAB_ACTIVE,
++    CELLPHONE_BG_CARD,
++    CELLPHONE_BG_KEY,           /* calculator keys */
++    CELLPHONE_BG_ACCENT,        /* primary color */
++    CELLPHONE_BG_CALL,
++    CELLPHONE_BG_END_CALL,
 +    CELLPHONE_BG_DOT,
-+    CELLPHONE_BG_DOT_ACTIVE,
 +    CELLPHONE_BG_COUNT
 +} cellphone_bg_t;
 +
@@ -494,6 +1084,10 @@ index 000000000..d1c6a0c79
 +typedef enum {
 +    CELLPHONE_FG_TEXT = 0,
 +    CELLPHONE_FG_TEXT_SEC,
++    CELLPHONE_FG_ACCENT,
++    CELLPHONE_FG_CALL,
++    CELLPHONE_FG_MISSED,
++    CELLPHONE_FG_WHITE,         /* on colored buttons, same in every theme */
 +    CELLPHONE_FG_COUNT
 +} cellphone_fg_t;
 +
@@ -515,12 +1109,24 @@ index 000000000..d1c6a0c79
 +/** Set the background role of an object, replacing its previous one. */
 +void cellphone_obj_set_bg(lv_obj_t * obj, cellphone_bg_t role);
 +
++/** Attach a background role to one part or state, e.g. LV_PART_KNOB. */
++void cellphone_obj_add_bg(lv_obj_t * obj, cellphone_bg_t role, lv_style_selector_t selector);
++
++/** Attach a theme font to one part or state. */
++void cellphone_obj_add_font(lv_obj_t * obj, cellphone_font_role_t font, lv_style_selector_t selector);
++
++/** Bottom separator line for list rows. */
++void cellphone_obj_add_divider(lv_obj_t * obj);
++
 +/** Like cellphone_label(), but the font and color follow the theme. */
 +lv_obj_t * cellphone_label_themed(lv_obj_t * parent, const char * text,
 +                                  cellphone_font_role_t font, cellphone_fg_t fg);
 +
-+/** Overlay for LV_STATE_PRESSED on clickable widgets. */
-+const lv_style_t * cellphone_style_pressed(void);
++/** Pressed feedback in the primary color, instead of the default overlay. */
++void cellphone_obj_add_pressed_accent(lv_obj_t * obj);
++
++/** Default pressed overlay. Does nothing if the object has the accent one. */
++void cellphone_obj_add_pressed(lv_obj_t * obj);
 +
 +#ifdef __cplusplus
 +}
