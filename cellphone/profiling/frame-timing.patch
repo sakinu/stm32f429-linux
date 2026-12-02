@@ -1,0 +1,600 @@
+diff --git a/lvgl/demos/cellphone/lv_demo_cellphone_home.c b/lvgl/demos/cellphone/lv_demo_cellphone_home.c
+index a4858a3..0b9c273 100644
+--- a/lvgl/demos/cellphone/lv_demo_cellphone_home.c
++++ b/lvgl/demos/cellphone/lv_demo_cellphone_home.c
+@@ -9,6 +9,19 @@
+ #include "lv_demo_cellphone_anim.h"
+ #include "../../src/core/lv_obj_draw_private.h"  /* lv_obj_get_ext_draw_size */
+ 
++/* Set to 1 to print how long each app icon takes to draw (per icon, per frame). */
++#define DEBUG_APP 1
++#if DEBUG_APP
++#include <stdio.h>
++#include <time.h>
++static inline uint64_t app_now_us(void)
++{
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return (uint64_t)ts.tv_sec * 1000000ULL + ts.tv_nsec / 1000;
++}
++#endif
++
+ #if LV_USE_DEMO_CELLPHONE
+ 
+ /*********************
+@@ -288,6 +301,10 @@ static void icon_plate_draw_cb(lv_event_t * e)
+ 
+     if(app == NULL) return;
+ 
++#if DEBUG_APP
++    uint64_t _app_t0 = app_now_us();
++#endif
++
+     accent = lv_color_hex(app->icon_color_hex);
+     lv_obj_get_coords(obj, &coords);
+ 
+@@ -343,6 +360,11 @@ static void icon_plate_draw_cb(lv_event_t * e)
+         app->glyph_draw(layer, &plate, accent);
+     }
+ 
++#if DEBUG_APP
++    printf("[APP] %-12s draw=%lu us\n", app->name,
++           (unsigned long)(app_now_us() - _app_t0));
++    fflush(stdout);
++#endif
+ }
+ 
+ /* Stamp a small color block inside the plate. The plate-glyph drawers
+diff --git a/lvgl/demos/cellphone/lv_demo_cellphone_photo.c b/lvgl/demos/cellphone/lv_demo_cellphone_photo.c
+index 4069e63..d21ed74 100644
+--- a/lvgl/demos/cellphone/lv_demo_cellphone_photo.c
++++ b/lvgl/demos/cellphone/lv_demo_cellphone_photo.c
+@@ -8,6 +8,9 @@
+ #include "lv_demo_cellphone_anim.h"
+ #include "../../src/misc/cache/lv_cache.h"   /* lv_image_cache_drop */
+ #include <stddef.h>
++#if LV_DEBUG
++#include <stdio.h>
++#endif
+ 
+ #if LV_USE_DEMO_CELLPHONE
+ 
+@@ -93,6 +96,11 @@ static lv_obj_t * create_photo_card(lv_obj_t * parent, const cellphone_photo_ass
+                                     lv_event_cb_t click_cb, void * user_data);
+ static const void * photo_thumb_src(uint32_t i);
+ static bool photo_decode_file_to_buf(const char * path, uint8_t * buf, uint32_t w, uint32_t h);
++#if LV_DEBUG
++static void photo_mem_report(const char * tag);
++#else
++#define photo_mem_report(tag) ((void)0)
++#endif
+ static void create_dummy_art(lv_obj_t * parent, const cellphone_photo_asset_t * asset);
+ static lv_color_t photo_color(uint32_t idx);
+ static uint32_t photo_asset_index(const cellphone_photo_asset_t * asset);
+@@ -195,6 +203,7 @@ lv_obj_t * cellphone_photo_create(lv_obj_t * parent)
+                           thumb_click_cb, (void *)(uintptr_t)i);
+     }
+ 
++    photo_mem_report("grid-enter");
+     return parent;
+ }
+ 
+@@ -352,6 +361,7 @@ static lv_obj_t * photo_viewer_create(lv_obj_t * parent)
+     lv_obj_add_event_cb(tv, viewer_scroll_cb, LV_EVENT_SCROLL, NULL);
+     viewer_bind_tiles();
+     viewer_ensure_decode_timer();
++    photo_mem_report("viewer-enter");
+     lv_tileview_set_tile_by_index(tv, s_selected_photo_idx, 0, LV_ANIM_OFF);
+ 
+     lv_obj_add_event_cb(parent, viewer_delete_cb, LV_EVENT_DELETE, NULL);
+@@ -381,6 +391,7 @@ static void viewer_delete_cb(lv_event_t * e)
+     photo_ram_free();
+     lv_memzero(s_viewer_images, sizeof(s_viewer_images));
+     lv_memzero(s_bound, sizeof(s_bound));
++    photo_mem_report("viewer-exit");
+ }
+ 
+ /* Toggle fullscreen by sliding the viewer chrome off-screen and back. */
+@@ -565,6 +576,21 @@ static const void * photo_thumb_src(uint32_t i)
+     return (const void *)&s_thumb_dsc[i];
+ }
+ 
++#if LV_DEBUG
++static void photo_mem_report(const char * tag)
++{
++    lv_mem_monitor_t m;
++    lv_mem_monitor(&m);
++    printf("[LVMEM %-14s] used=%u/%u KB (%u%%) free=%u KB biggest_free=%u KB max_used=%u KB frag=%u%%\n",
++           tag,
++           (unsigned)((m.total_size - m.free_size) >> 10), (unsigned)(m.total_size >> 10),
++           (unsigned)m.used_pct, (unsigned)(m.free_size >> 10),
++           (unsigned)(m.free_biggest_size >> 10), (unsigned)(m.max_used >> 10),
++           (unsigned)m.frag_pct);
++    fflush(stdout);
++}
++#endif
++
+ /* Point each tile at decoded RAM (if resident), a thumb (placeholder), or NULL
+  * (outside the +-1 window). All candidates are stable pointers, so s_bound[]
+  * pointer-identity is enough to skip redundant re-binds. */
+@@ -652,6 +678,7 @@ static void viewer_decode_timer_cb(lv_timer_t * timer)
+ 
+     bool did = viewer_decode_one_pending();
+     viewer_bind_tiles();                       /* reveal whatever just became resident */
++    if(did) photo_mem_report("after-decode");
+     if(!did) {                                 /* whole window resident: stop pumping */
+         lv_timer_delete(timer);
+         s_viewer_load_timer = NULL;
+diff --git a/lvgl/src/core/lv_obj_pos.c b/lvgl/src/core/lv_obj_pos.c
+index 4dfbb31..eaa23d2 100644
+--- a/lvgl/src/core/lv_obj_pos.c
++++ b/lvgl/src/core/lv_obj_pos.c
+@@ -404,6 +404,11 @@ void lv_obj_update_layout(const lv_obj_t * obj)
+     }
+     LV_PROFILER_LAYOUT_BEGIN;
+     update_layout_mutex = true;
++#if LV_DEBUG
++    extern uint64_t g_layout_us;
++    extern uint64_t perf_now_us(void);
++    uint64_t _lay_t = perf_now_us();
++#endif
+ 
+     lv_obj_t * scr = lv_obj_get_screen(obj);
+     /*Repeat until there are no more layout invalidations*/
+@@ -413,6 +418,9 @@ void lv_obj_update_layout(const lv_obj_t * obj)
+         layout_update_core(scr);
+         LV_LOG_TRACE("Layout update end");
+     }
++#if LV_DEBUG
++    g_layout_us += perf_now_us() - _lay_t;
++#endif
+ 
+     lv_display_t * disp = lv_obj_get_display(scr);
+     lv_display_send_event(disp, LV_EVENT_UPDATE_LAYOUT_COMPLETED, NULL);
+diff --git a/lvgl/src/draw/dma2d/lv_draw_dma2d.c b/lvgl/src/draw/dma2d/lv_draw_dma2d.c
+index 9666eb8..1b7deab 100644
+--- a/lvgl/src/draw/dma2d/lv_draw_dma2d.c
++++ b/lvgl/src/draw/dma2d/lv_draw_dma2d.c
+@@ -280,6 +280,10 @@ static int32_t evaluate_cb(lv_draw_unit_t * draw_unit, lv_draw_task_t * task)
+     return 0;
+ }
+ 
++#if LV_DEBUG
++uint64_t _dma2d_op_start;  /* timestamp when the in-flight DMA2D task was launched */
++#endif
++
+ static int32_t dispatch_cb(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
+ {
+     lv_draw_dma2d_unit_t * draw_dma2d_unit = (lv_draw_dma2d_unit_t *) draw_unit;
+@@ -293,6 +297,13 @@ static int32_t dispatch_cb(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
+             return LV_DRAW_UNIT_IDLE;
+         }
+         post_transfer_tasks(draw_dma2d_unit);
++#if LV_DEBUG
++        {
++            extern uint64_t g_dma2d_us;
++            extern uint64_t perf_now_us(void);
++            g_dma2d_us += perf_now_us() - _dma2d_op_start;
++        }
++#endif
+ #endif
+     }
+ 
+@@ -310,6 +321,15 @@ static int32_t dispatch_cb(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
+     t->draw_unit = draw_unit;
+     draw_dma2d_unit->task_act = t;
+ 
++#if LV_DEBUG
++    {
++        extern uint64_t g_dma2d_tasks;
++        extern uint64_t perf_now_us(void);
++        g_dma2d_tasks++;
++        _dma2d_op_start = perf_now_us();
++    }
++#endif
++
+     if(t->type == LV_DRAW_TASK_TYPE_FILL) {
+         lv_draw_fill_dsc_t * dsc = t->draw_dsc;
+         const lv_area_t * coords = &t->area;
+diff --git a/lvgl/src/draw/lv_draw_image.c b/lvgl/src/draw/lv_draw_image.c
+index dc21558..82ecd9c 100644
+--- a/lvgl/src/draw/lv_draw_image.c
++++ b/lvgl/src/draw/lv_draw_image.c
+@@ -13,6 +13,23 @@
+ #include "lv_draw_private.h"
+ #include "../core/lv_obj_private.h"
+ 
++#if LV_DEBUG
++#include <time.h>
++uint64_t g_io_us, g_io_bytes, g_decode_us, g_blit_us, g_flush_us, g_mcu_cnt, g_img_cnt;
++uint64_t g_idct_us, g_yuv_us;   /* sub-parts of decode */
++uint64_t g_dma2d_tasks;         /* count of tasks actually taken by the DMA2D unit */
++uint64_t g_fill_us, g_letter_us;/* SW fill (incl. gradient wallpaper) / SW glyph time */
++uint64_t g_dma2d_us;            /* DMA2D task wall-time: start -> completion (incl. cache maint.) */
++uint64_t g_layout_us;           /* lv_obj_update_layout work (grid/flex relayout) */
++uint64_t g_vsync_us;            /* drm_flush_wait: blocking poll() for the page-flip/vsync */
++uint64_t perf_now_us(void)
++{
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return (uint64_t)ts.tv_sec * 1000000ULL + ts.tv_nsec / 1000;
++}
++#endif
++
+ /*********************
+  *      DEFINES
+  *********************/
+@@ -350,9 +367,19 @@ static void img_decode_and_draw(lv_draw_task_t * t, const lv_draw_image_dsc_t *
+     sup.palette = decoder_dsc->palette;
+     sup.palette_size = decoder_dsc->palette_size;
+ 
++#if LV_DEBUG
++    g_img_cnt++;
++#endif
++
+     /*The whole image is available, just draw it*/
+     if(decoder_dsc->decoded && (relative_decoded_area == NULL || relative_decoded_area->x1 == LV_COORD_MIN)) {
++#if LV_DEBUG
++        uint64_t _t = perf_now_us();
++#endif
+         draw_core_cb(t, draw_dsc, decoder_dsc, &sup, img_area, clipped_img_area);
++#if LV_DEBUG
++        g_blit_us += perf_now_us() - _t;
++#endif
+     }
+     /*Draw in smaller pieces*/
+     else {
+@@ -375,8 +402,14 @@ static void img_decode_and_draw(lv_draw_task_t * t, const lv_draw_image_dsc_t *
+                 /*Limit draw area to the current decoded area and draw the image*/
+                 lv_area_t clipped_img_area_sub;
+                 if(lv_area_intersect(&clipped_img_area_sub, clipped_img_area, &absolute_decoded_area)) {
++#if LV_DEBUG
++                    uint64_t _t = perf_now_us();
++#endif
+                     draw_core_cb(t, draw_dsc, decoder_dsc, &sup,
+                                  &absolute_decoded_area, &clipped_img_area_sub);
++#if LV_DEBUG
++                    g_blit_us += perf_now_us() - _t;
++#endif
+                 }
+             }
+         }
+diff --git a/lvgl/src/draw/sw/lv_draw_sw.c b/lvgl/src/draw/sw/lv_draw_sw.c
+index 80dbc33..454d29c 100644
+--- a/lvgl/src/draw/sw/lv_draw_sw.c
++++ b/lvgl/src/draw/sw/lv_draw_sw.c
+@@ -382,10 +382,18 @@ static void render_thread_cb(void * ptr)
+ static void execute_drawing(lv_draw_task_t * t)
+ {
+     LV_PROFILER_DRAW_BEGIN;
++#if LV_DEBUG
++    extern uint64_t g_fill_us, g_letter_us;
++    extern uint64_t perf_now_us(void);
++    uint64_t _sw_t = perf_now_us();
++#endif
+     /*Render the draw task*/
+     switch(t->type) {
+         case LV_DRAW_TASK_TYPE_FILL:
+             lv_draw_sw_fill(t, t->draw_dsc, &t->area);
++#if LV_DEBUG
++            g_fill_us += perf_now_us() - _sw_t;
++#endif
+             break;
+         case LV_DRAW_TASK_TYPE_BORDER:
+             lv_draw_sw_border(t, t->draw_dsc, &t->area);
+@@ -395,9 +403,15 @@ static void execute_drawing(lv_draw_task_t * t)
+             break;
+         case LV_DRAW_TASK_TYPE_LETTER:
+             lv_draw_sw_letter(t, t->draw_dsc, &t->area);
++#if LV_DEBUG
++            g_letter_us += perf_now_us() - _sw_t;
++#endif
+             break;
+         case LV_DRAW_TASK_TYPE_LABEL:
+             lv_draw_sw_label(t, t->draw_dsc, &t->area);
++#if LV_DEBUG
++            g_letter_us += perf_now_us() - _sw_t;
++#endif
+             break;
+         case LV_DRAW_TASK_TYPE_IMAGE:
+             lv_draw_sw_image(t, t->draw_dsc, &t->area);
+diff --git a/lvgl/src/drivers/display/drm/lv_linux_drm.c b/lvgl/src/drivers/display/drm/lv_linux_drm.c
+index cf2d3e7..4d871d4 100644
+--- a/lvgl/src/drivers/display/drm/lv_linux_drm.c
++++ b/lvgl/src/drivers/display/drm/lv_linux_drm.c
+@@ -113,6 +113,9 @@ static int drm_setup_buffers(drm_dev_t * drm_dev);
+ static int drm_dmabuf_set_plane(drm_dev_t * drm_dev, drm_buffer_t * buf);
+ static void drm_flush_wait(lv_display_t * drm_dev);
+ static void drm_flush(lv_display_t * disp, const lv_area_t * area, uint8_t * px_map);
++#if LV_DEBUG
++static void drm_flush_timed(lv_display_t * disp, const lv_area_t * area, uint8_t * px_map);
++#endif
+ static void drm_dmabuf_set_active_buf(lv_event_t * event);
+ static void drm_del_event_cb(lv_event_t * event);
+ 
+@@ -150,7 +153,11 @@ lv_display_t * lv_linux_drm_create(void)
+     }
+     lv_display_set_driver_data(disp, drm_dev);
+     lv_display_set_flush_wait_cb(disp, drm_flush_wait);
++#if LV_DEBUG
++    lv_display_set_flush_cb(disp, drm_flush_timed);
++#else
+     lv_display_set_flush_cb(disp, drm_flush);
++#endif
+     lv_display_add_event_cb(disp, drm_del_event_cb, LV_EVENT_DELETE, NULL);
+ 
+     return disp;
+@@ -1115,6 +1122,11 @@ static int drm_setup_buffers(drm_dev_t * drm_dev)
+ static void drm_flush_wait(lv_display_t * disp)
+ {
+     drm_dev_t * drm_dev = lv_display_get_driver_data(disp);
++#if LV_DEBUG
++    extern uint64_t g_vsync_us;
++    extern uint64_t perf_now_us(void);
++    uint64_t _vt = perf_now_us();
++#endif
+ 
+     struct pollfd pfd;
+     pfd.fd = drm_dev->fd;
+@@ -1133,8 +1145,22 @@ static void drm_flush_wait(lv_display_t * disp)
+             return;
+         }
+     }
++#if LV_DEBUG
++    g_vsync_us += perf_now_us() - _vt;
++#endif
+ }
+ 
++#if LV_DEBUG
++static void drm_flush_timed(lv_display_t * disp, const lv_area_t * area, uint8_t * px_map)
++{
++    extern uint64_t g_flush_us;
++    extern uint64_t perf_now_us(void);
++    uint64_t _t = perf_now_us();
++    drm_flush(disp, area, px_map);
++    g_flush_us += perf_now_us() - _t;
++}
++#endif
++
+ static void drm_flush(lv_display_t * disp, const lv_area_t * area, uint8_t * px_map)
+ {
+     if(!lv_display_flush_is_last(disp)) return;
+diff --git a/lvgl/src/drivers/display/fb/lv_linux_fbdev.c b/lvgl/src/drivers/display/fb/lv_linux_fbdev.c
+index c7e0ad1..07ab5cb 100644
+--- a/lvgl/src/drivers/display/fb/lv_linux_fbdev.c
++++ b/lvgl/src/drivers/display/fb/lv_linux_fbdev.c
+@@ -79,6 +79,9 @@ typedef struct {
+ 
+ static void del_event_cb(lv_event_t * e);
+ static void flush_cb(lv_display_t * disp, const lv_area_t * area, uint8_t * color_p);
++#if LV_DEBUG
++static void flush_cb_timed(lv_display_t * disp, const lv_area_t * area, uint8_t * color_p);
++#endif
+ static uint32_t tick_get_cb(void);
+ 
+ /**********************
+@@ -116,7 +119,11 @@ lv_display_t * lv_linux_fbdev_create(void)
+     }
+     dsc->fbfd = -1;
+     lv_display_set_driver_data(disp, dsc);
++#if LV_DEBUG
++    lv_display_set_flush_cb(disp, flush_cb_timed);
++#else
+     lv_display_set_flush_cb(disp, flush_cb);
++#endif
+     lv_display_add_event_cb(disp, del_event_cb, LV_EVENT_DELETE, NULL);
+ 
+     return disp;
+@@ -305,6 +312,17 @@ static void del_event_cb(lv_event_t * e)
+     lv_display_set_driver_data(disp, NULL);
+ }
+ 
++#if LV_DEBUG
++static void flush_cb_timed(lv_display_t * disp, const lv_area_t * area, uint8_t * color_p)
++{
++    extern uint64_t g_flush_us;
++    extern uint64_t perf_now_us(void);
++    uint64_t _t = perf_now_us();
++    flush_cb(disp, area, color_p);
++    g_flush_us += perf_now_us() - _t;
++}
++#endif
++
+ static void flush_cb(lv_display_t * disp, const lv_area_t * area, uint8_t * color_p)
+ {
+     lv_linux_fb_t * dsc = lv_display_get_driver_data(disp);
+diff --git a/lvgl/src/libs/tjpgd/lv_tjpgd.c b/lvgl/src/libs/tjpgd/lv_tjpgd.c
+index d4cf6d0..099579e 100644
+--- a/lvgl/src/libs/tjpgd/lv_tjpgd.c
++++ b/lvgl/src/libs/tjpgd/lv_tjpgd.c
+@@ -139,15 +139,33 @@ static size_t input_func(JDEC * jd, uint8_t * buff, size_t ndata)
+     lv_fs_file_t * f = jd->device;
+     if(!f) return 0;
+ 
++#if LV_DEBUG
++    extern uint64_t g_io_us, g_io_bytes;
++    extern uint64_t perf_now_us(void);
++#endif
++
+     if(buff) {
+         uint32_t rn = 0;
++#if LV_DEBUG
++        uint64_t _t = perf_now_us();
++#endif
+         lv_fs_read(f, buff, (uint32_t)ndata, &rn);
++#if LV_DEBUG
++        g_io_us += perf_now_us() - _t;
++        g_io_bytes += rn;
++#endif
+         return rn;
+     }
+     else {
+         uint32_t pos;
++#if LV_DEBUG
++        uint64_t _t = perf_now_us();
++#endif
+         lv_fs_tell(f, &pos);
+         lv_fs_seek(f, (uint32_t)(ndata + pos),  LV_FS_SEEK_SET);
++#if LV_DEBUG
++        g_io_us += perf_now_us() - _t;
++#endif
+         return ndata;
+     }
+     return 0;
+@@ -288,6 +306,12 @@ static lv_result_t decoder_get_area(lv_image_decoder_t * decoder, lv_image_decod
+         jd->rst = 1;
+     }
+ 
++#if LV_DEBUG
++    extern uint64_t g_decode_us, g_io_us, g_yuv_us, g_mcu_cnt;
++    extern uint64_t perf_now_us(void);
++    uint64_t _io0 = g_io_us, _t = perf_now_us();
++#endif
++
+     /* Load an MCU (decompress huffman coded stream, dequantize and apply IDCT) */
+     rc = jd_mcu_load(jd);
+     if(rc != JDR_OK) {
+@@ -295,6 +319,10 @@ static lv_result_t decoder_get_area(lv_image_decoder_t * decoder, lv_image_decod
+         return LV_RESULT_INVALID;
+     }
+ 
++#if LV_DEBUG
++    uint64_t _tload_end = perf_now_us();
++#endif
++
+     /* Output the MCU (YCbCr to RGB, scaling and output) */
+     rc = jd_mcu_output(jd, NULL, decoded_area->x1, decoded_area->y1);
+     if(rc != JDR_OK) {
+@@ -302,6 +330,13 @@ static lv_result_t decoder_get_area(lv_image_decoder_t * decoder, lv_image_decod
+         return LV_RESULT_INVALID;
+     }
+ 
++#if LV_DEBUG
++    uint64_t _now = perf_now_us();
++    g_yuv_us    += _now - _tload_end;                       /* YCbCr->RGB output */
++    g_decode_us += (_now - _t) - (g_io_us - _io0);          /* total decode, io removed */
++    g_mcu_cnt++;
++#endif
++
+     return LV_RESULT_OK;
+ }
+ 
+diff --git a/lvgl/src/libs/tjpgd/tjpgd.c b/lvgl/src/libs/tjpgd/tjpgd.c
+index dcf79ee..0f886ae 100644
+--- a/lvgl/src/libs/tjpgd/tjpgd.c
++++ b/lvgl/src/libs/tjpgd/tjpgd.c
+@@ -815,7 +815,15 @@ JRESULT jd_mcu_load(
+                     }
+                 }
+                 else {
++#if LV_DEBUG
++                    extern uint64_t g_idct_us;
++                    extern uint64_t perf_now_us(void);
++                    uint64_t _ti = perf_now_us();
++#endif
+                     block_idct(tmp, bp);    /* Apply IDCT and store the block to the MCU buffer */
++#if LV_DEBUG
++                    g_idct_us += perf_now_us() - _ti;
++#endif
+                 }
+             }
+         }
+diff --git a/src/lib/display_backends/drm.c b/src/lib/display_backends/drm.c
+index 5e2621a..2de2078 100644
+--- a/src/lib/display_backends/drm.c
++++ b/src/lib/display_backends/drm.c
+@@ -19,6 +19,9 @@
+ #include <unistd.h>
+ #include <stdlib.h>
+ #include <stdbool.h>
++#if LV_DEBUG
++#include <stdio.h>   /* only the LV_DEBUG perf prints use printf */
++#endif
+ 
+ #include "lvgl/lvgl.h"
+ #if LV_USE_LINUX_DRM
+@@ -106,10 +109,50 @@ static void run_loop_drm(void)
+ {
+     uint32_t idle_time;
+ 
++#if LV_DEBUG
++    extern uint64_t g_io_us, g_io_bytes, g_decode_us, g_blit_us, g_flush_us, g_mcu_cnt, g_img_cnt;
++    extern uint64_t g_idct_us, g_yuv_us, g_dma2d_tasks;
++    extern uint64_t g_fill_us, g_letter_us, g_dma2d_us, g_layout_us, g_vsync_us;
++    extern uint64_t perf_now_us(void);
++    {
++        lv_mem_monitor_t m;
++        lv_mem_monitor(&m);
++        printf(">>> lvglsim BUILD=LVMEM8  LV_MEM_SIZE total=%u KB free=%u KB used=%u%% <<<\n",
++               (unsigned)(m.total_size / 1024), (unsigned)(m.free_size / 1024), (unsigned)m.used_pct);
++        fflush(stdout);
++    }
++#endif
++
+     /* Handle LVGL tasks */
+     while(true) {
++#if LV_DEBUG
++        g_io_us = g_io_bytes = g_decode_us = g_blit_us = g_flush_us = g_mcu_cnt = g_img_cnt = 0;
++        g_idct_us = g_yuv_us = g_dma2d_tasks = 0;
++        g_fill_us = g_letter_us = g_dma2d_us = g_layout_us = g_vsync_us = 0;
++        uint64_t _t0 = perf_now_us();
++#endif
+         /* Returns the time to the next timer execution */
+         idle_time = lv_timer_handler();
++#if LV_DEBUG
++        uint64_t fr = perf_now_us() - _t0;
++        if(g_decode_us + g_fill_us + g_blit_us + g_flush_us > 1000 || g_dma2d_tasks) {  /* frames that redrew */
++            /* decode breakdown: huff+dequant = decode - idct - yuv */
++            uint64_t huff = g_decode_us - g_idct_us - g_yuv_us;
++            printf("frame=%llu io=%llu(%lluB) decode=%llu[huff=%llu idct=%llu yuv=%llu] "
++                   "fill=%llu letter=%llu blit=%llu dma2dus=%llu layout=%llu vsync=%llu flush=%llu other=%llu imgs=%llu mcus=%llu dma2d=%llu\n",
++                   (unsigned long long)fr, (unsigned long long)g_io_us, (unsigned long long)g_io_bytes,
++                   (unsigned long long)g_decode_us, (unsigned long long)huff,
++                   (unsigned long long)g_idct_us, (unsigned long long)g_yuv_us,
++                   (unsigned long long)g_fill_us, (unsigned long long)g_letter_us,
++                   (unsigned long long)g_blit_us, (unsigned long long)g_dma2d_us, (unsigned long long)g_layout_us,
++                   (unsigned long long)g_vsync_us, (unsigned long long)g_flush_us,
++                   (unsigned long long)(fr - g_io_us - g_decode_us - g_fill_us - g_letter_us
++                                        - g_blit_us - g_dma2d_us - g_layout_us - g_vsync_us - g_flush_us),
++                   (unsigned long long)g_img_cnt, (unsigned long long)g_mcu_cnt,
++                   (unsigned long long)g_dma2d_tasks);
++            fflush(stdout);
++        }
++#endif
+         usleep(idle_time * 1000);
+     }
+ }
+diff --git a/src/lib/display_backends/fbdev.c b/src/lib/display_backends/fbdev.c
+index f330fd8..fd9cac3 100644
+--- a/src/lib/display_backends/fbdev.c
++++ b/src/lib/display_backends/fbdev.c
+@@ -104,11 +104,29 @@ static void run_loop_fbdev(void)
+ {
+     uint32_t idle_time;
+ 
++#if LV_DEBUG
++    extern uint64_t g_io_us, g_io_bytes, g_decode_us, g_blit_us, g_flush_us, g_mcu_cnt, g_img_cnt;
++    extern uint64_t perf_now_us(void);
++#endif
++
+     /* Handle LVGL tasks */
+     while(true) {
+ 
++#if LV_DEBUG
++        g_io_us = g_io_bytes = g_decode_us = g_blit_us = g_flush_us = g_mcu_cnt = g_img_cnt = 0;
++        uint64_t _t0 = perf_now_us();
++#endif
+         /* Returns the time to the next timer execution */
+         idle_time = lv_timer_handler();
++#if LV_DEBUG
++        uint64_t fr = perf_now_us() - _t0;
++        if(g_decode_us + g_blit_us + g_flush_us > 1000)   /* only frames that actually redrew */
++            printf("frame=%llu io=%llu(%lluB) decode=%llu blit=%llu flush=%llu other=%llu imgs=%llu mcus=%llu\n",
++                   (unsigned long long)fr, (unsigned long long)g_io_us, (unsigned long long)g_io_bytes,
++                   (unsigned long long)g_decode_us, (unsigned long long)g_blit_us, (unsigned long long)g_flush_us,
++                   (unsigned long long)(fr - g_io_us - g_decode_us - g_blit_us - g_flush_us),
++                   (unsigned long long)g_img_cnt, (unsigned long long)g_mcu_cnt);
++#endif
+         usleep(idle_time * 1000);
+     }
+ }

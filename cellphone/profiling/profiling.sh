@@ -1,6 +1,6 @@
 #!/bin/sh
 # Usage: cellphone/profiling/profiling.sh apply|remove
-# Adds/removes the lvglsim instrumentation in the lv_port_linux working tree.
+# Adds/removes the lvglsim/lvgl instrumentation in the lv_port_linux working tree.
 # Run "make cellphone-rebuild rootfs-ext2" afterwards; after a full
 # "make cellphone" (fresh clone) run "apply" again.
 set -e
@@ -19,7 +19,8 @@ check() {
 case "$1" in
 apply)
     check BOOT_PHASE clean
-    patch -p1 --dry-run -s -d "$PORT" < "$HERE/boot-timing.patch"
+    patch -p1 --dry-run -s -d "$PORT" < "$HERE/frame-timing.patch"
+    patch -p1 -d "$PORT" < "$HERE/frame-timing.patch"
     patch -p1 -d "$PORT" < "$HERE/boot-timing.patch"
     patch -p1 -d "$PORT" < "$HERE/mem-snapshot.patch"
     mkdir -p "$CELL/build/bin"
@@ -32,6 +33,7 @@ remove)
     patch -R -p1 --dry-run -s -d "$PORT" < "$HERE/mem-snapshot.patch"
     patch -R -p1 -d "$PORT" < "$HERE/mem-snapshot.patch"
     patch -R -p1 -d "$PORT" < "$HERE/boot-timing.patch"
+    patch -R -p1 -d "$PORT" < "$HERE/frame-timing.patch"
     rm -f "$BIN"
     ;;
 *)  sed -n '2,5p' "$0" >&2; exit 2 ;;
