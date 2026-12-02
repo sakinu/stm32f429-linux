@@ -71,6 +71,38 @@ rootfs-ext2:
 	cp -a $(ASSETS_SRC)/view rootfs-ext2/assets/photos/
 	mke2fs -t ext2 -d rootfs-ext2/ rootfs-ext2.img 32M -F
 
+# Flash rootfs-ext2.img onto the SD card's rootfs partition (mmcblk0p1 on the
+# board). SDCARD_DEV must be the PARTITION (e.g. /dev/sdb1), not the whole
+# disk, and must be explicitly given -- there is no default, so a typo can't
+# silently target the wrong device. Usage: make sdcard SDCARD_DEV=/dev/sdb1
+sdcard: rootfs-ext2
+	@if [ -z "$(SDCARD_DEV)" ]; then \
+		echo "ERROR: set SDCARD_DEV to the SD card's rootfs partition, e.g. make sdcard SDCARD_DEV=/dev/sdb1"; \
+		echo ""; \
+		lsblk -o NAME,SIZE,TYPE,TRAN,RM,MOUNTPOINT; \
+		exit 1; \
+	fi
+	@case "$(SDCARD_DEV)" in \
+		/dev/sd[a-z][0-9]*|/dev/mmcblk[0-9]p[0-9]*) ;; \
+		*) echo "ERROR: $(SDCARD_DEV) doesn't look like a partition (expected /dev/sdX<N> or /dev/mmcblkXpY). Refusing to dd onto what may be a whole disk."; exit 1 ;; \
+	esac
+	@test -e "$(SDCARD_DEV)" || { echo "ERROR: $(SDCARD_DEV) does not exist"; exit 1; }
+	@ROOT_DISK=/dev/$$(lsblk -no PKNAME "$$(findmnt -no SOURCE /)" 2>/dev/null); \
+	 TARGET_DISK=/dev/$$(lsblk -no PKNAME "$(SDCARD_DEV)" 2>/dev/null); \
+	 if [ -n "$$TARGET_DISK" ] && [ "$$TARGET_DISK" = "$$ROOT_DISK" ]; then \
+		echo "ERROR: $(SDCARD_DEV) is on $$TARGET_DISK, which also holds this machine's root filesystem. Refusing."; \
+		exit 1; \
+	 fi
+	@echo "About to overwrite $(SDCARD_DEV) with rootfs-ext2.img. This is DESTRUCTIVE and cannot be undone."
+	@lsblk "$(SDCARD_DEV)"
+	@read -p "Type the device path again to confirm ($(SDCARD_DEV)): " confirm; \
+	 if [ "$$confirm" != "$(SDCARD_DEV)" ]; then \
+		echo "Confirmation did not match, aborting."; \
+		exit 1; \
+	 fi
+	sudo dd if=rootfs-ext2.img of=$(SDCARD_DEV) bs=4M conv=fsync status=progress
+	sync
+
 build:
 	make -C $(BUILDROOT_DIR) -j`nproc`
 	make initromfs
@@ -84,4 +116,4 @@ linux-menuconfig:
 flash:
 	$(BUILDROOT_DIR)/board/stmicroelectronics/stm32f429-disco/flash.sh $(BUILDROOT_DIR)/output stm32f429discovery
 
-.PHONY: fetch defconfig build linux-rebuild flash cellphone cellphone-rebuild doom doom-rebuild rootfs-ext2
+.PHONY: fetch defconfig build linux-rebuild flash cellphone cellphone-rebuild doom doom-rebuild rootfs-ext2 sdcard
