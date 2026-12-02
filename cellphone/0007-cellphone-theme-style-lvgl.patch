@@ -1,0 +1,529 @@
+diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
+index 0072d6d8e..36ce8eaa7 100644
+--- a/demos/cellphone/lv_demo_cellphone.c
++++ b/demos/cellphone/lv_demo_cellphone.c
+@@ -12,6 +12,7 @@
+ #if LV_USE_DEMO_CELLPHONE
+ 
+ #include "lv_demo_cellphone_common.h"
++#include "lv_demo_cellphone_style.h"
+ #include "../../src/draw/lv_draw_private.h"  /* layer->_clip_area in the banded-gradient draw cb */
+ #include <time.h>
+ #include <unistd.h>      /* vfork / execl / _exit for the DOOM app */
+@@ -329,8 +330,6 @@ static uint32_t s_screen_event_shown;
+ static uint32_t s_screen_event_hidden;
+ 
+ /** Global pressed-feedback style: darken interactive widgets on touch. */
+-static lv_style_t s_pressed_style;
+-static bool s_pressed_style_inited;
+ 
+ /* Modern phone-UI palette: flat saturated tones tuned for white glyphs
+  * (Tailwind 500-tier) so the icon grid reads cleanly on both Olive and
+@@ -537,6 +536,10 @@ static void demo_default_theme_sync(void)
+ {
+ #if LV_USE_FONT_VEC
+     vec_fonts_init();
++#endif
++    /* After the fonts are known, before anything reports a style change. */
++    cellphone_styles_sync();
++#if LV_USE_FONT_VEC
+     if(!s_vec_fonts_ready) {
+         /* Init failed (allocator). Don't hand a NULL-callback font to the
+          * theme: that would crash on the first paint via the fallback
+@@ -825,8 +828,8 @@ lv_obj_t * cellphone_section_header(lv_obj_t * parent, const char * title,
+                                     lv_align_t title_align,
+                                     const char * trailing_text)
+ {
+-    lv_obj_t * header = cellphone_obj_bar(parent, CELLPHONE_COLOR_NAVBAR_GRAD,
+-                                          CELLPHONE_COLOR_NAVBAR);
++    lv_obj_t * header = cellphone_obj_bare(parent);
++    cellphone_obj_set_bg(header, CELLPHONE_BG_NAVBAR);
+     lv_obj_set_size(header, CELLPHONE_CONTENT_W, CELLPHONE_SECTION_HDR_H);
+     lv_obj_clear_flag(header, LV_OBJ_FLAG_SCROLLABLE);
+ 
+@@ -835,13 +838,13 @@ lv_obj_t * cellphone_section_header(lv_obj_t * parent, const char * title,
+     int32_t x_ofs = (title_align == LV_ALIGN_LEFT_MID)  ?  8
+                     : (title_align == LV_ALIGN_RIGHT_MID) ? -8
+                     : 0;
+-    lv_obj_t * title_lbl = cellphone_label(header, title,
+-                                           CELLPHONE_FONT_SM, CELLPHONE_COLOR_TEXT);
++    lv_obj_t * title_lbl = cellphone_label_themed(header, title,
++                                                  CELLPHONE_FONT_ROLE_SM, CELLPHONE_FG_TEXT);
+     lv_obj_align(title_lbl, title_align, x_ofs, 0);
+ 
+     if(trailing_text && trailing_text[0] != '\0') {
+-        lv_obj_t * trailing = cellphone_label(header, trailing_text,
+-                                              CELLPHONE_FONT_HEADING, CELLPHONE_COLOR_TEXT);
++        lv_obj_t * trailing = cellphone_label_themed(header, trailing_text,
++                                                     CELLPHONE_FONT_ROLE_HEADING, CELLPHONE_FG_TEXT);
+         lv_obj_align(trailing, LV_ALIGN_RIGHT_MID, -8, 0);
+     }
+ 
+@@ -873,18 +876,14 @@ void cellphone_screen_push(cellphone_screen_create_fn fn)
+     /* Create a new page within the demo root so the demo can run embedded.
+      * Strip all default theme styles (padding, border, radius) so the page
+      * fills s_stack_host edge-to-edge without clipping its children. */
+-    lv_obj_t * scr = cellphone_obj_transparent(s_stack_host);
++    lv_obj_t * scr = cellphone_obj_bare(s_stack_host);
++    lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+     lv_obj_set_pos(scr, 0, 0);
+     lv_obj_set_size(scr, lv_pct(100), lv_pct(100));
+     /* Subtle vertical gradient so the LCD area reads as a glossy panel, not a
+      * flat block of color. Both stops come from the active theme; for themes
+      * where a flat look is desired, set bg_grad equal to bg. */
+-#if CELLPHONE_FLAT_BG
+-    /* Flat solid wallpaper -> DMA2D register-to-memory fill (no SW gradient). */
+-    cellphone_obj_paint_fill(scr, CELLPHONE_COLOR_BG);
+-#else
+-    cellphone_obj_paint_grad(scr, CELLPHONE_COLOR_BG, CELLPHONE_COLOR_BG_GRAD);
+-#endif
++    cellphone_obj_set_bg(scr, CELLPHONE_BG_WALLPAPER);
+ 
+     /*
+      * Content area: sits between status bar and nav bar.
+@@ -1064,15 +1063,6 @@ static void create_demo(lv_obj_t * parent,
+                         const screen_refresh_state_t * initial_states,
+                         uint32_t initial_depth)
+ {
+-    /* Touch feedback: darken clickable widgets on press (material 16% overlay).
+-     * Apply this only to widgets created inside the cellphone demo. */
+-    if(!s_pressed_style_inited) {
+-        lv_style_init(&s_pressed_style);
+-        s_pressed_style_inited = true;
+-    }
+-    lv_style_set_bg_color(&s_pressed_style, CELLPHONE_COLOR_TEXT);
+-    lv_style_set_bg_opa(&s_pressed_style, LV_OPA_20);
+-
+ #if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
+     const cellphone_skin_t * skin = cellphone_skin_active();
+     bool use_skin = parent_is_active_screen(parent);
+@@ -1082,7 +1072,8 @@ static void create_demo(lv_obj_t * parent,
+     }
+ #endif
+ 
+-    s_root = cellphone_obj_transparent(parent);
++    s_root = cellphone_obj_bare(parent);
++    lv_obj_clear_flag(s_root, LV_OBJ_FLAG_SCROLLABLE);
+ #if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
+     if(use_skin) {
+         lv_obj_set_size(s_root, skin->frame_w, skin->frame_h);
+@@ -1093,7 +1084,7 @@ static void create_demo(lv_obj_t * parent,
+ #else
+     lv_obj_set_size(s_root, lv_pct(100), lv_pct(100));
+ #endif
+-    cellphone_obj_paint_fill(s_root, CELLPHONE_COLOR_BG);
++    cellphone_obj_set_bg(s_root, CELLPHONE_BG_WALLPAPER);
+ 
+     /*
+      * Determine where demo content lives. In skin mode, the skin layer
+@@ -1300,7 +1291,7 @@ static void apply_pressed_feedback_recursive(lv_obj_t * obj)
+      * keypad flash on every tap. */
+     if(lv_obj_has_flag(obj, LV_OBJ_FLAG_CLICKABLE) &&
+        !lv_obj_has_class(obj, &lv_buttonmatrix_class)) {
+-        lv_obj_add_style(obj, &s_pressed_style, LV_STATE_PRESSED);
++        lv_obj_add_style(obj, cellphone_style_pressed(), LV_STATE_PRESSED);
+     }
+ 
+     uint32_t child_count = lv_obj_get_child_count(obj);
+diff --git a/demos/cellphone/lv_demo_cellphone_home.c b/demos/cellphone/lv_demo_cellphone_home.c
+index a4858a325..ceb0cf9fd 100644
+--- a/demos/cellphone/lv_demo_cellphone_home.c
++++ b/demos/cellphone/lv_demo_cellphone_home.c
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include "lv_demo_cellphone_home.h"
++#include "lv_demo_cellphone_style.h"
+ #include "lv_demo_cellphone_anim.h"
+ #include "../../src/core/lv_obj_draw_private.h"  /* lv_obj_get_ext_draw_size */
+ 
+@@ -37,6 +38,7 @@ static void page_changed_cb(lv_event_t * e);
+ static lv_obj_t * create_icon(lv_obj_t * parent, const cellphone_app_entry_t * app);
+ static void icon_plate_draw_cb(lv_event_t * e);
+ static void home_cache_free(void);
++static void home_delete_cb(lv_event_t * e);
+ static void home_cache_build(void);
+ static void home_page_show_cache(uint32_t page, bool show_cache);
+ static int32_t home_active_page(void);
+@@ -74,7 +76,7 @@ static lv_obj_t *     s_tiles[HOME_MAX_PAGES];
+ static lv_obj_t *     s_cache_img[HOME_MAX_PAGES];
+ static lv_draw_buf_t * s_cache_buf[HOME_MAX_PAGES];
+ static lv_timer_t *   s_cache_build_timer;
+-static int32_t        s_live_page;   /* page currently showing live icons; -1 = all cached */
++static int32_t        s_live_page = -1;   /* page currently showing live icons; -1 = all cached */
+ 
+ /* LV_EVENT_SCROLL fires on every motion frame (drag + post-release snap), so we
+  * keep the page on its bitmap while any scroll activity is seen and reveal the
+@@ -89,14 +91,6 @@ static lv_timer_t *   s_reveal_timer;
+ lv_obj_t * cellphone_home_create(lv_obj_t * parent)
+ {
+     s_edit_mode = false;
+-    s_tileview = NULL;
+-
+-    /* Drop any cache from a previous home instance (theme refresh / rebuild
+-     * deletes and recreates the whole tree). This destroys the old draw
+-     * buffers so they don't leak; the image/tile objects are already gone. */
+-    s_live_page = -1;
+-    home_cache_free();
+-    for(uint32_t i = 0; i < HOME_MAX_PAGES; i++) s_tiles[i] = NULL;
+ 
+     uint32_t app_count;
+     const cellphone_app_entry_t * apps = cellphone_app_registry(&app_count);
+@@ -148,11 +142,7 @@ lv_obj_t * cellphone_home_create(lv_obj_t * parent)
+         /* Opaque wallpaper background baked into each tile so the per-page
+          * snapshot can be an opaque RGB565 bitmap (DMA2D copy, not blend).
+          * Matches the screen wallpaper, so icon gaps look identical. */
+-#if CELLPHONE_FLAT_BG
+-        cellphone_obj_paint_fill(tile, CELLPHONE_COLOR_BG);
+-#else
+-        cellphone_obj_paint_grad(tile, CELLPHONE_COLOR_BG, CELLPHONE_COLOR_BG_GRAD);
+-#endif
++        cellphone_obj_set_bg(tile, CELLPHONE_BG_WALLPAPER);
+         lv_obj_set_style_pad_all(tile, 0, 0);
+         lv_obj_set_style_border_width(tile, 0, 0);
+         /* The default theme leaves a non-zero radius on the tile; that alone
+@@ -190,14 +180,15 @@ lv_obj_t * cellphone_home_create(lv_obj_t * parent)
+     lv_obj_clear_flag(dot_row, LV_OBJ_FLAG_SCROLLABLE);
+ 
+     for(uint32_t d = 0; d < s_page_count; d++) {
+-        lv_obj_t * dot = cellphone_obj_fill(dot_row, CELLPHONE_COLOR_INDICATOR);
++        lv_obj_t * dot = cellphone_obj_bare(dot_row);
+         lv_obj_set_size(dot, INDICATOR_DOT_SIZE, INDICATOR_DOT_SIZE);
+         lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+-        lv_obj_set_style_bg_opa(dot, LV_OPA_70, 0);
+         s_dots[d] = dot;
+     }
+     indicator_set_active(0, false);
+ 
++    lv_obj_add_event_cb(tv, home_delete_cb, LV_EVENT_DELETE, NULL);
++
+     /* Listen for page changes */
+     lv_obj_add_event_cb(tv, page_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
+ 
+@@ -262,8 +253,8 @@ static lv_obj_t * create_icon(lv_obj_t * parent, const cellphone_app_entry_t * a
+     lv_obj_add_event_cb(cont, icon_plate_draw_cb, LV_EVENT_DRAW_MAIN, (void *)app);
+ 
+     /* Label below icon */
+-    lv_obj_t * lbl = cellphone_label(cont, app->name,
+-                                     CELLPHONE_FONT_SM, CELLPHONE_COLOR_TEXT);
++    lv_obj_t * lbl = cellphone_label_themed(cont, app->name,
++                                            CELLPHONE_FONT_ROLE_SM, CELLPHONE_FG_TEXT);
+     lv_obj_set_width(lbl, ICON_LABEL_W);
+     lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
+     lv_label_set_long_mode(lbl, LV_LABEL_LONG_CLIP);
+@@ -551,11 +542,8 @@ static void indicator_set_active(uint32_t active_idx, bool animated)
+ 
+         bool active = d == active_idx;
+         int32_t target_w = active ? INDICATOR_ACTIVE_W : INDICATOR_DOT_SIZE;
+-        lv_color_t color = active ? CELLPHONE_COLOR_PRIMARY : CELLPHONE_COLOR_INDICATOR;
+-        lv_opa_t opa = active ? LV_OPA_COVER : LV_OPA_70;
+ 
+-        lv_obj_set_style_bg_color(dot, color, 0);
+-        lv_obj_set_style_bg_opa(dot, opa, 0);
++        cellphone_obj_set_bg(dot, active ? CELLPHONE_BG_DOT_ACTIVE : CELLPHONE_BG_DOT);
+ 
+         if(animated) {
+             cellphone_anim_run(dot, cellphone_anim_set_width_cb,
+@@ -677,8 +665,7 @@ static void home_cache_build_timer_cb(lv_timer_t * t)
+ }
+ 
+ /* Tear the cache down completely: restore the live icons, delete the cache
+- * images and free their draw buffers. Safe to call when the objects have
+- * already been deleted (rebuild path) -- everything is guarded. */
++ * images and free their draw buffers. The tiles must still be alive. */
+ static void home_cache_free(void)
+ {
+     if(s_cache_build_timer) {
+@@ -704,6 +691,20 @@ static void home_cache_free(void)
+     s_live_page = -1;
+ }
+ 
++/* Drop the cache and every object pointer while the tiles still exist. Waiting
++ * until the next cellphone_home_create() is too late: the allocator may already
++ * have reused a tile's address, so lv_obj_is_valid() would accept a stale one. */
++static void home_delete_cb(lv_event_t * e)
++{
++    LV_UNUSED(e);
++    home_cache_free();
++    for(uint32_t i = 0; i < HOME_MAX_PAGES; i++) {
++        s_tiles[i] = NULL;
++        s_dots[i] = NULL;
++    }
++    s_tileview = NULL;
++}
++
+ /* True while any pointer device is pressed (finger still on screen). */
+ static bool home_pointer_pressed(void)
+ {
+diff --git a/demos/cellphone/lv_demo_cellphone_navbar.c b/demos/cellphone/lv_demo_cellphone_navbar.c
+index 792219c42..a7e22016d 100644
+--- a/demos/cellphone/lv_demo_cellphone_navbar.c
++++ b/demos/cellphone/lv_demo_cellphone_navbar.c
+@@ -12,6 +12,7 @@
+  */
+ 
+ #include "lv_demo_cellphone_navbar.h"
++#include "lv_demo_cellphone_style.h"
+ #include "lv_demo_cellphone_dialer.h"
+ #include "lv_demo_cellphone_contacts.h"
+ 
+@@ -115,8 +116,8 @@ static lv_obj_t * navbar_button_create(lv_obj_t * bar, navbar_tab_id_t id)
+     lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
+     lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+ 
+-    cellphone_label(btn, s_tabs[id].glyph, CELLPHONE_FONT_NORMAL, CELLPHONE_COLOR_TEXT);
+-    cellphone_label(btn, s_tabs[id].label, CELLPHONE_FONT_SM, CELLPHONE_COLOR_TEXT);
++    cellphone_label_themed(btn, s_tabs[id].glyph, CELLPHONE_FONT_ROLE_NORMAL, CELLPHONE_FG_TEXT);
++    cellphone_label_themed(btn, s_tabs[id].label, CELLPHONE_FONT_ROLE_SM, CELLPHONE_FG_TEXT);
+ 
+     lv_obj_add_event_cb(btn, tab_clicked_cb, LV_EVENT_CLICKED, (void *)(intptr_t)id);
+ 
+@@ -129,17 +130,9 @@ static lv_obj_t * navbar_button_create(lv_obj_t * bar, navbar_tab_id_t id)
+  * all tabs render unhighlighted in that case. */
+ static void apply_active_highlight(navbar_tab_id_t active)
+ {
+-    lv_color_t hl = lv_color_mix(CELLPHONE_COLOR_PRIMARY,
+-                                 CELLPHONE_COLOR_NAVBAR, LV_OPA_40);
+-
+     for(navbar_tab_id_t i = 0; i < NAV_TAB_COUNT; i++) {
+         if(!s_buttons[i]) continue;
+-        if(i == active) {
+-            cellphone_obj_paint_fill(s_buttons[i], hl);
+-        }
+-        else {
+-            lv_obj_set_style_bg_opa(s_buttons[i], LV_OPA_TRANSP, 0);
+-        }
++        cellphone_obj_set_bg(s_buttons[i], i == active ? CELLPHONE_BG_TAB_ACTIVE : CELLPHONE_BG_NONE);
+     }
+ }
+ 
+@@ -206,8 +199,8 @@ void cellphone_navbar_create(lv_obj_t * layer)
+ {
+     /* Vertical-gradient bar: lighter at top, darker at bottom (mirror of
+      * the statusbar) so the chrome reads as one piece of glass. */
+-    lv_obj_t * bar = cellphone_obj_bar(layer, CELLPHONE_COLOR_NAVBAR_GRAD,
+-                                       CELLPHONE_COLOR_NAVBAR);
++    lv_obj_t * bar = cellphone_obj_bare(layer);
++    cellphone_obj_set_bg(bar, CELLPHONE_BG_NAVBAR);
+     lv_obj_set_pos(bar, 0, CELLPHONE_NAVBAR_Y);
+     lv_obj_set_size(bar, CELLPHONE_HOR_RES, CELLPHONE_NAVBAR_H);
+     lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+diff --git a/demos/cellphone/lv_demo_cellphone_statusbar.c b/demos/cellphone/lv_demo_cellphone_statusbar.c
+index fb5e6cd60..b77ef6b11 100644
+--- a/demos/cellphone/lv_demo_cellphone_statusbar.c
++++ b/demos/cellphone/lv_demo_cellphone_statusbar.c
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include "lv_demo_cellphone_statusbar.h"
++#include "lv_demo_cellphone_style.h"
+ 
+ #if LV_USE_DEMO_CELLPHONE
+ 
+@@ -110,8 +111,8 @@ void cellphone_statusbar_create(lv_obj_t * layer)
+ 
+     /* Vertical-gradient bar: darker at top, lighter at bottom, matching
+      * the glossy retro-phone look in the reference UI. */
+-    lv_obj_t * bar = cellphone_obj_bar(layer, CELLPHONE_COLOR_STATUSBAR_GRAD,
+-                                       CELLPHONE_COLOR_STATUSBAR);
++    lv_obj_t * bar = cellphone_obj_bare(layer);
++    cellphone_obj_set_bg(bar, CELLPHONE_BG_STATUSBAR);
+     lv_obj_set_pos(bar, 0, 0);
+     lv_obj_set_size(bar, CELLPHONE_HOR_RES, CELLPHONE_STATUSBAR_H);
+     lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+@@ -121,7 +122,7 @@ void cellphone_statusbar_create(lv_obj_t * layer)
+      * directly for a lighter, more feature-phone-like presentation. */
+     char time_buf[8];
+     cellphone_time_now(time_buf, sizeof(time_buf));
+-    s_clock_label = cellphone_label(bar, time_buf, CELLPHONE_FONT_SM, CELLPHONE_COLOR_TEXT);
++    s_clock_label = cellphone_label_themed(bar, time_buf, CELLPHONE_FONT_ROLE_SM, CELLPHONE_FG_TEXT);
+     lv_obj_align(s_clock_label, LV_ALIGN_CENTER, 0, 0);
+ 
+     /* Timer to update clock once per minute */
+diff --git a/demos/cellphone/lv_demo_cellphone_style.c b/demos/cellphone/lv_demo_cellphone_style.c
+new file mode 100644
+index 000000000..4e83d7942
+--- /dev/null
++++ b/demos/cellphone/lv_demo_cellphone_style.c
+@@ -0,0 +1,103 @@
++/**
++ * @file lv_demo_cellphone_style.c
++ *
++ * Shared, theme-driven styles (see the header).
++ */
++
++#include "lv_demo_cellphone_style.h"
++#include "../../src/core/lv_obj_private.h"
++#include "../../src/core/lv_obj_style_private.h"
++
++#if LV_USE_DEMO_CELLPHONE
++
++static lv_style_t s_bg[CELLPHONE_BG_COUNT];
++static lv_style_t s_fg[CELLPHONE_FG_COUNT];
++static lv_style_t s_font[CELLPHONE_FONT_ROLE_COUNT];
++static lv_style_t s_pressed;
++static bool s_inited;
++
++static void styles_init(void)
++{
++    if(s_inited) return;
++    for(uint32_t i = 0; i < CELLPHONE_BG_COUNT; i++) lv_style_init(&s_bg[i]);
++    for(uint32_t i = 0; i < CELLPHONE_FG_COUNT; i++) lv_style_init(&s_fg[i]);
++    for(uint32_t i = 0; i < CELLPHONE_FONT_ROLE_COUNT; i++) lv_style_init(&s_font[i]);
++    lv_style_init(&s_pressed);
++    s_inited = true;
++}
++
++static void set_fill(cellphone_bg_t role, lv_color_t color, lv_opa_t opa)
++{
++    lv_style_set_bg_color(&s_bg[role], color);
++    lv_style_set_bg_opa(&s_bg[role], opa);
++}
++
++static void set_grad(cellphone_bg_t role, lv_color_t top, lv_color_t bot)
++{
++    set_fill(role, top, LV_OPA_COVER);
++    lv_style_set_bg_grad_color(&s_bg[role], bot);
++    lv_style_set_bg_grad_dir(&s_bg[role], LV_GRAD_DIR_VER);
++}
++
++void cellphone_styles_sync(void)
++{
++    const cellphone_theme_t * t = cellphone_theme_active();
++
++    styles_init();
++
++    /* Every theme sets the same properties, so after the first call this only
++     * overwrites values in place and does not allocate. */
++    lv_style_set_bg_opa(&s_bg[CELLPHONE_BG_NONE], LV_OPA_TRANSP);
++#if CELLPHONE_FLAT_BG
++    set_fill(CELLPHONE_BG_WALLPAPER, t->bg, LV_OPA_COVER);
++#else
++    set_grad(CELLPHONE_BG_WALLPAPER, t->bg, t->bg_grad);
++#endif
++    set_grad(CELLPHONE_BG_STATUSBAR, t->statusbar_grad, t->statusbar);
++    set_grad(CELLPHONE_BG_NAVBAR, t->navbar_grad, t->navbar);
++    set_fill(CELLPHONE_BG_TAB_ACTIVE, lv_color_mix(t->primary, t->navbar, LV_OPA_40), LV_OPA_COVER);
++    set_fill(CELLPHONE_BG_DOT, t->indicator, LV_OPA_70);
++    set_fill(CELLPHONE_BG_DOT_ACTIVE, t->primary, LV_OPA_COVER);
++
++    lv_style_set_text_color(&s_fg[CELLPHONE_FG_TEXT], t->text);
++    lv_style_set_text_color(&s_fg[CELLPHONE_FG_TEXT_SEC], t->text_sec);
++
++    lv_style_set_text_font(&s_font[CELLPHONE_FONT_ROLE_SM], t->font_sm);
++    lv_style_set_text_font(&s_font[CELLPHONE_FONT_ROLE_NORMAL], t->font_normal);
++    lv_style_set_text_font(&s_font[CELLPHONE_FONT_ROLE_HEADING], t->font_heading);
++    lv_style_set_text_font(&s_font[CELLPHONE_FONT_ROLE_LARGE], t->font_large);
++    lv_style_set_text_font(&s_font[CELLPHONE_FONT_ROLE_CLOCK], t->font_clock);
++
++    lv_style_set_bg_color(&s_pressed, t->text);
++    lv_style_set_bg_opa(&s_pressed, LV_OPA_20);
++}
++
++void cellphone_obj_set_bg(lv_obj_t * obj, cellphone_bg_t role)
++{
++    for(uint32_t i = 0; i < obj->style_cnt; i++) {
++        const lv_style_t * old = obj->styles[i].style;
++        for(uint32_t r = 0; r < CELLPHONE_BG_COUNT; r++) {
++            if(old != &s_bg[r]) continue;
++            if(r != role) lv_obj_replace_style(obj, old, &s_bg[role], 0);
++            return;
++        }
++    }
++    lv_obj_add_style(obj, &s_bg[role], 0);
++}
++
++lv_obj_t * cellphone_label_themed(lv_obj_t * parent, const char * text,
++                                  cellphone_font_role_t font, cellphone_fg_t fg)
++{
++    lv_obj_t * lbl = lv_label_create(parent);
++    if(text) lv_label_set_text(lbl, text);
++    lv_obj_add_style(lbl, &s_font[font], 0);
++    lv_obj_add_style(lbl, &s_fg[fg], 0);
++    return lbl;
++}
++
++const lv_style_t * cellphone_style_pressed(void)
++{
++    return &s_pressed;
++}
++
++#endif /* LV_USE_DEMO_CELLPHONE */
+diff --git a/demos/cellphone/lv_demo_cellphone_style.h b/demos/cellphone/lv_demo_cellphone_style.h
+new file mode 100644
+index 000000000..d1c6a0c79
+--- /dev/null
++++ b/demos/cellphone/lv_demo_cellphone_style.h
+@@ -0,0 +1,72 @@
++/**
++ * @file lv_demo_cellphone_style.h
++ *
++ * Shared, theme-driven styles. Widgets attach a role (wallpaper, text, ...)
++ * instead of copying a color, so a theme change only rewrites these styles.
++ * Background and foreground roles are separate sets: either can change
++ * without touching the other.
++ *
++ * Local styles win over shared ones. Do not call lv_obj_set_style_*_color()
++ * on an object for a property its role already provides.
++ * Start from cellphone_obj_bare(), not cellphone_obj_transparent(): the latter
++ * sets a local bg_opa, which would hide the role.
++ */
++
++#ifndef LV_DEMO_CELLPHONE_STYLE_H
++#define LV_DEMO_CELLPHONE_STYLE_H
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#include "lv_demo_cellphone_common.h"
++
++/** Background roles: what fills a surface. */
++typedef enum {
++    CELLPHONE_BG_NONE = 0,      /* transparent */
++    CELLPHONE_BG_WALLPAPER,
++    CELLPHONE_BG_STATUSBAR,
++    CELLPHONE_BG_NAVBAR,        /* also section headers */
++    CELLPHONE_BG_TAB_ACTIVE,
++    CELLPHONE_BG_DOT,
++    CELLPHONE_BG_DOT_ACTIVE,
++    CELLPHONE_BG_COUNT
++} cellphone_bg_t;
++
++/** Foreground roles: text and symbol color. */
++typedef enum {
++    CELLPHONE_FG_TEXT = 0,
++    CELLPHONE_FG_TEXT_SEC,
++    CELLPHONE_FG_COUNT
++} cellphone_fg_t;
++
++typedef enum {
++    CELLPHONE_FONT_ROLE_SM = 0,
++    CELLPHONE_FONT_ROLE_NORMAL,
++    CELLPHONE_FONT_ROLE_HEADING,
++    CELLPHONE_FONT_ROLE_LARGE,
++    CELLPHONE_FONT_ROLE_CLOCK,
++    CELLPHONE_FONT_ROLE_COUNT
++} cellphone_font_role_t;
++
++/**
++ * Write the active theme into the shared styles. Objects are not notified:
++ * the caller recreates them or calls lv_obj_report_style_change(NULL).
++ */
++void cellphone_styles_sync(void);
++
++/** Set the background role of an object, replacing its previous one. */
++void cellphone_obj_set_bg(lv_obj_t * obj, cellphone_bg_t role);
++
++/** Like cellphone_label(), but the font and color follow the theme. */
++lv_obj_t * cellphone_label_themed(lv_obj_t * parent, const char * text,
++                                  cellphone_font_role_t font, cellphone_fg_t fg);
++
++/** Overlay for LV_STATE_PRESSED on clickable widgets. */
++const lv_style_t * cellphone_style_pressed(void);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif /* LV_DEMO_CELLPHONE_STYLE_H */

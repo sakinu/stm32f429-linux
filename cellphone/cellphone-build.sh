@@ -72,6 +72,9 @@ build_cellphone() {
     # DOOM app: launch doomdrm via vfork (DRM master handoff + free/rebuild the
     # display buffers so DOOM gets the SDRAM); registers the "Doom" home icon.
     patch -p1 -d lvgl < ../0006-cellphone-doom-app-lvgl.patch
+    # Theme-driven shared styles (background / foreground roles) for the status
+    # bar, navbar, section headers and home; home page cache dropped on delete.
+    patch -p1 -d lvgl < ../0007-cellphone-theme-style-lvgl.patch
     cmake -B build -DCMAKE_TOOLCHAIN_FILE="$BASE_DIR/cross_compile.cmake"
     cmake --build build -j$(nproc)
     cd $BASE_DIR
@@ -88,9 +91,8 @@ rebuild_cellphone() {
     fi
     echo "cellphone: rebuild from current working tree (patches ignored)"
     cd lv_port_linux
-    if [ ! -d build ]; then
-        cmake -B build -DCMAKE_TOOLCHAIN_FILE="$BASE_DIR/cross_compile.cmake"
-    fi
+    # Always reconfigure: sources are globbed, so new files are missed otherwise.
+    cmake -B build -DCMAKE_TOOLCHAIN_FILE="$BASE_DIR/cross_compile.cmake"
     cmake --build build -j$(nproc)
     cd $BASE_DIR
     mkdir -p build/bin

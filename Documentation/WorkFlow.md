@@ -63,18 +63,18 @@ make initromfs
   ```sh
   make cellphone-rebuild
   ```
-  直接對「目前這個工作目錄」原地 `cmake --build`，不會重新 clone、**不會**重套
+  直接對「目前這個工作目錄」重跑 cmake 設定並 `cmake --build`，不會重新 clone、**不會**重套
   patch。前提是至少完整建置過一次（`lv_port_linux/` 目錄跟 cmake cache 要存在）。
 
 - **改動已經定案，想確保下次乾淨建置（`make cellphone`）也會生效**：
   必須把改動變成 patch，補進 `cellphone/000N-*.patch` 其中一個（或視情況新增一個
-  `0007-*.patch` 並在 `cellphone-build.sh` 的 `build_cellphone()` 裡加上對應
-  `patch -p1 < ../0007-xxx.patch` 那行）。因為：
+  `0008-*.patch` 並在 `cellphone-build.sh` 的 `build_cellphone()` 裡加上對應
+  `patch -p1 < ../0008-xxx.patch` 那行）。因為：
   ```sh
   make cellphone
   ```
   的行為是 **wipe 掉整個 `cellphone/lv_port_linux/`、重新 clone 上游 `cellphone`
-  分支、依序重套 `0001`~`0006`**，任何只存在於工作目錄、沒進 patch 的修改都會
+  分支、依序重套 `0001`~`0007`**，任何只存在於工作目錄、沒進 patch 的修改都會
   被丟掉。
 
   產生 patch 的方式：在 `lv_port_linux/` 裡對照修改前後 `diff`（或用
