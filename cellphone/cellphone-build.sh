@@ -55,10 +55,9 @@ build_cellphone() {
     rm -f cross_compile.cmake
     patch -p1 < ../0001-Enable-dynamic-linked-tslib.patch
     # Cellphone photo-viewer optimizations (decode-to-RAM, thumb cache, RGB565, anims off)
-    patch -p1 < ../0002-cellphone-photo-opt-port.patch
     patch -p1 -d lvgl < ../0003-cellphone-photo-opt-lvgl.patch
-    # Cellphone home-screen icon cache (per-page opaque RGB565 snapshot + scroll-swap),
-    # flat-wallpaper switch, and per-frame perf instrumentation (LV_DEBUG)
+    # Cellphone home-screen icon cache (per-page opaque RGB565 snapshot + scroll-swap)
+    # and flat-wallpaper switch
     patch -p1 < ../0004-cellphone-home-cache-port.patch
     patch -p1 -d lvgl < ../0005-cellphone-home-cache-lvgl.patch
     # Lock-screen DMA2D-friendly banded vertical gradient, home scroll-settle gate,

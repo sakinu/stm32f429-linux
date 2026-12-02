@@ -1,5 +1,5 @@
 diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
-index 98b17d365..c62295894 100644
+index 98b17d3..c622958 100644
 --- a/demos/cellphone/lv_demo_cellphone.c
 +++ b/demos/cellphone/lv_demo_cellphone.c
 @@ -708,7 +708,12 @@ void cellphone_screen_push(cellphone_screen_create_fn fn)
@@ -16,7 +16,7 @@ index 98b17d365..c62295894 100644
      /*
       * Content area: sits between status bar and nav bar.
 diff --git a/demos/cellphone/lv_demo_cellphone_common.h b/demos/cellphone/lv_demo_cellphone_common.h
-index 26091486f..081681d50 100644
+index 2609148..081681d 100644
 --- a/demos/cellphone/lv_demo_cellphone_common.h
 +++ b/demos/cellphone/lv_demo_cellphone_common.h
 @@ -135,6 +135,14 @@ void cellphone_theme_set(uint32_t idx);
@@ -35,31 +35,18 @@ index 26091486f..081681d50 100644
  #define CELLPHONE_COLOR_TEXT         (cellphone_theme_active()->text)
  #define CELLPHONE_COLOR_TEXT_SEC     (cellphone_theme_active()->text_sec)
 diff --git a/demos/cellphone/lv_demo_cellphone_home.c b/demos/cellphone/lv_demo_cellphone_home.c
-index 4c4bb645e..9ed22dc1c 100644
+index 4c4bb64..53d530e 100644
 --- a/demos/cellphone/lv_demo_cellphone_home.c
 +++ b/demos/cellphone/lv_demo_cellphone_home.c
-@@ -7,6 +7,20 @@
+@@ -7,6 +7,7 @@
  
  #include "lv_demo_cellphone_home.h"
  #include "lv_demo_cellphone_anim.h"
 +#include "../../src/core/lv_obj_draw_private.h"  /* lv_obj_get_ext_draw_size */
-+
-+/* Set to 1 to print how long each app icon takes to draw (per icon, per frame). */
-+#define DEBUG_APP 1
-+#if DEBUG_APP
-+#include <stdio.h>
-+#include <time.h>
-+static inline uint64_t app_now_us(void)
-+{
-+    struct timespec ts;
-+    clock_gettime(CLOCK_MONOTONIC, &ts);
-+    return (uint64_t)ts.tv_sec * 1000000ULL + ts.tv_nsec / 1000;
-+}
-+#endif
  
  #if LV_USE_DEMO_CELLPHONE
  
-@@ -35,6 +49,13 @@ static void icon_event_cb(lv_event_t * e);
+@@ -35,6 +36,13 @@ static void icon_event_cb(lv_event_t * e);
  static void page_changed_cb(lv_event_t * e);
  static lv_obj_t * create_icon(lv_obj_t * parent, const cellphone_app_entry_t * app);
  static void icon_plate_draw_cb(lv_event_t * e);
@@ -73,7 +60,7 @@ index 4c4bb645e..9ed22dc1c 100644
  static void indicator_set_active(uint32_t active_idx, bool animated);
  static void glyph_draw_block(lv_layer_t * layer, lv_draw_rect_dsc_t * dsc,
                               int32_t x1, int32_t y1, int32_t x2, int32_t y2,
-@@ -43,14 +64,37 @@ static void glyph_draw_block(lv_layer_t * layer, lv_draw_rect_dsc_t * dsc,
+@@ -43,14 +51,37 @@ static void glyph_draw_block(lv_layer_t * layer, lv_draw_rect_dsc_t * dsc,
  /**********************
   *  STATIC VARIABLES
   **********************/
@@ -114,7 +101,7 @@ index 4c4bb645e..9ed22dc1c 100644
  /**********************
   *   GLOBAL FUNCTIONS
   **********************/
-@@ -58,10 +102,15 @@ static uint32_t   s_restore_page;
+@@ -58,10 +89,15 @@ static uint32_t   s_restore_page;
  lv_obj_t * cellphone_home_create(lv_obj_t * parent)
  {
      s_edit_mode = false;
@@ -132,7 +119,7 @@ index 4c4bb645e..9ed22dc1c 100644
      uint32_t app_count;
      const cellphone_app_entry_t * apps = cellphone_app_registry(&app_count);
  
-@@ -108,7 +157,15 @@ lv_obj_t * cellphone_home_create(lv_obj_t * parent)
+@@ -108,7 +144,15 @@ lv_obj_t * cellphone_home_create(lv_obj_t * parent)
  
      for(uint32_t p = 0; p < s_page_count; p++) {
          lv_obj_t * tile = lv_tileview_add_tile(tv, p, 0, LV_DIR_HOR);
@@ -149,7 +136,7 @@ index 4c4bb645e..9ed22dc1c 100644
          lv_obj_set_style_pad_all(tile, 0, 0);
          lv_obj_set_style_border_width(tile, 0, 0);
  
-@@ -152,6 +209,21 @@ lv_obj_t * cellphone_home_create(lv_obj_t * parent)
+@@ -152,6 +196,21 @@ lv_obj_t * cellphone_home_create(lv_obj_t * parent)
      /* Listen for page changes */
      lv_obj_add_event_cb(tv, page_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
  
@@ -171,18 +158,7 @@ index 4c4bb645e..9ed22dc1c 100644
      if(s_restore_page < s_page_count) {
          lv_tileview_set_tile_by_index(tv, s_restore_page, 0, LV_ANIM_OFF);
          indicator_set_active(s_restore_page, false);
-@@ -224,6 +296,10 @@ static void icon_plate_draw_cb(lv_event_t * e)
- 
-     if(app == NULL) return;
- 
-+#if DEBUG_APP
-+    uint64_t _app_t0 = app_now_us();
-+#endif
-+
-     accent = lv_color_hex(app->icon_color_hex);
-     lv_obj_get_coords(obj, &coords);
- 
-@@ -232,10 +308,8 @@ static void icon_plate_draw_cb(lv_event_t * e)
+@@ -232,10 +291,8 @@ static void icon_plate_draw_cb(lv_event_t * e)
      plate.x2 = plate.x1 + ICON_PLATE_SIZE - 1;
      plate.y2 = plate.y1 + ICON_PLATE_SIZE - 1;
  
@@ -195,7 +171,7 @@ index 4c4bb645e..9ed22dc1c 100644
      lv_draw_rect_dsc_init(&rect_dsc);
      rect_dsc.bg_color = accent;
      rect_dsc.bg_grad.dir = LV_GRAD_DIR_VER;
-@@ -249,6 +323,10 @@ static void icon_plate_draw_cb(lv_event_t * e)
+@@ -249,6 +306,10 @@ static void icon_plate_draw_cb(lv_event_t * e)
      rect_dsc.bg_grad.stops[1].frac = 255;
      rect_dsc.bg_opa = LV_OPA_COVER;
      rect_dsc.radius = ICON_PLATE_RADIUS;
@@ -206,20 +182,15 @@ index 4c4bb645e..9ed22dc1c 100644
      lv_draw_rect(layer, &rect_dsc, &plate);
  
      /* Glyph: either a bundled FA5 symbol drawn as text, or a custom
-@@ -276,6 +354,12 @@ static void icon_plate_draw_cb(lv_event_t * e)
+@@ -276,6 +337,7 @@ static void icon_plate_draw_cb(lv_event_t * e)
      else if(app->glyph_draw) {
          app->glyph_draw(layer, &plate, accent);
      }
 +
-+#if DEBUG_APP
-+    printf("[APP] %-12s draw=%lu us\n", app->name,
-+           (unsigned long)(app_now_us() - _app_t0));
-+    fflush(stdout);
-+#endif
  }
  
  /* Stamp a small color block inside the plate. The plate-glyph drawers
-@@ -457,50 +541,23 @@ void cellphone_glyph_tetris(lv_layer_t * layer, const lv_area_t * plate, lv_colo
+@@ -457,50 +519,23 @@ void cellphone_glyph_tetris(lv_layer_t * layer, const lv_area_t * plate, lv_colo
      }
  }
  
@@ -265,13 +236,13 @@ index 4c4bb645e..9ed22dc1c 100644
 -        s_ignore_release_click = false;
 -        return;
 -    }
--
++    if(lv_event_get_code(e) != LV_EVENT_CLICKED) return;
+ 
 -    if(s_edit_mode) {
 -        s_ignore_release_click = true;
 -        return;
 -    }
-+    if(lv_event_get_code(e) != LV_EVENT_CLICKED) return;
- 
+-
 -    s_edit_mode = true;
 -    s_ignore_release_click = true;
 -
@@ -284,7 +255,7 @@ index 4c4bb645e..9ed22dc1c 100644
  }
  
  static void indicator_set_active(uint32_t active_idx, bool animated)
-@@ -541,4 +598,192 @@ static void page_changed_cb(lv_event_t * e)
+@@ -541,4 +576,192 @@ static void page_changed_cb(lv_event_t * e)
      indicator_set_active((uint32_t)col, true);
  }
  
@@ -477,155 +448,3 @@ index 4c4bb645e..9ed22dc1c 100644
 +}
 +
  #endif /* LV_USE_DEMO_CELLPHONE */
-diff --git a/src/core/lv_obj_pos.c b/src/core/lv_obj_pos.c
-index 4dfbb3124..eaa23d20c 100644
---- a/src/core/lv_obj_pos.c
-+++ b/src/core/lv_obj_pos.c
-@@ -404,6 +404,11 @@ void lv_obj_update_layout(const lv_obj_t * obj)
-     }
-     LV_PROFILER_LAYOUT_BEGIN;
-     update_layout_mutex = true;
-+#if LV_DEBUG
-+    extern uint64_t g_layout_us;
-+    extern uint64_t perf_now_us(void);
-+    uint64_t _lay_t = perf_now_us();
-+#endif
- 
-     lv_obj_t * scr = lv_obj_get_screen(obj);
-     /*Repeat until there are no more layout invalidations*/
-@@ -413,6 +418,9 @@ void lv_obj_update_layout(const lv_obj_t * obj)
-         layout_update_core(scr);
-         LV_LOG_TRACE("Layout update end");
-     }
-+#if LV_DEBUG
-+    g_layout_us += perf_now_us() - _lay_t;
-+#endif
- 
-     lv_display_t * disp = lv_obj_get_display(scr);
-     lv_display_send_event(disp, LV_EVENT_UPDATE_LAYOUT_COMPLETED, NULL);
-diff --git a/src/draw/dma2d/lv_draw_dma2d.c b/src/draw/dma2d/lv_draw_dma2d.c
-index 9666eb8d9..1b7deabdb 100644
---- a/src/draw/dma2d/lv_draw_dma2d.c
-+++ b/src/draw/dma2d/lv_draw_dma2d.c
-@@ -280,6 +280,10 @@ static int32_t evaluate_cb(lv_draw_unit_t * draw_unit, lv_draw_task_t * task)
-     return 0;
- }
- 
-+#if LV_DEBUG
-+uint64_t _dma2d_op_start;  /* timestamp when the in-flight DMA2D task was launched */
-+#endif
-+
- static int32_t dispatch_cb(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
- {
-     lv_draw_dma2d_unit_t * draw_dma2d_unit = (lv_draw_dma2d_unit_t *) draw_unit;
-@@ -293,6 +297,13 @@ static int32_t dispatch_cb(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
-             return LV_DRAW_UNIT_IDLE;
-         }
-         post_transfer_tasks(draw_dma2d_unit);
-+#if LV_DEBUG
-+        {
-+            extern uint64_t g_dma2d_us;
-+            extern uint64_t perf_now_us(void);
-+            g_dma2d_us += perf_now_us() - _dma2d_op_start;
-+        }
-+#endif
- #endif
-     }
- 
-@@ -310,6 +321,15 @@ static int32_t dispatch_cb(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
-     t->draw_unit = draw_unit;
-     draw_dma2d_unit->task_act = t;
- 
-+#if LV_DEBUG
-+    {
-+        extern uint64_t g_dma2d_tasks;
-+        extern uint64_t perf_now_us(void);
-+        g_dma2d_tasks++;
-+        _dma2d_op_start = perf_now_us();
-+    }
-+#endif
-+
-     if(t->type == LV_DRAW_TASK_TYPE_FILL) {
-         lv_draw_fill_dsc_t * dsc = t->draw_dsc;
-         const lv_area_t * coords = &t->area;
-diff --git a/src/draw/lv_draw_image.c b/src/draw/lv_draw_image.c
-index f0a637614..82ecd9cf7 100644
---- a/src/draw/lv_draw_image.c
-+++ b/src/draw/lv_draw_image.c
-@@ -17,6 +17,11 @@
- #include <time.h>
- uint64_t g_io_us, g_io_bytes, g_decode_us, g_blit_us, g_flush_us, g_mcu_cnt, g_img_cnt;
- uint64_t g_idct_us, g_yuv_us;   /* sub-parts of decode */
-+uint64_t g_dma2d_tasks;         /* count of tasks actually taken by the DMA2D unit */
-+uint64_t g_fill_us, g_letter_us;/* SW fill (incl. gradient wallpaper) / SW glyph time */
-+uint64_t g_dma2d_us;            /* DMA2D task wall-time: start -> completion (incl. cache maint.) */
-+uint64_t g_layout_us;           /* lv_obj_update_layout work (grid/flex relayout) */
-+uint64_t g_vsync_us;            /* drm_flush_wait: blocking poll() for the page-flip/vsync */
- uint64_t perf_now_us(void)
- {
-     struct timespec ts;
-diff --git a/src/draw/sw/lv_draw_sw.c b/src/draw/sw/lv_draw_sw.c
-index 80dbc334e..454d29cab 100644
---- a/src/draw/sw/lv_draw_sw.c
-+++ b/src/draw/sw/lv_draw_sw.c
-@@ -382,10 +382,18 @@ static void render_thread_cb(void * ptr)
- static void execute_drawing(lv_draw_task_t * t)
- {
-     LV_PROFILER_DRAW_BEGIN;
-+#if LV_DEBUG
-+    extern uint64_t g_fill_us, g_letter_us;
-+    extern uint64_t perf_now_us(void);
-+    uint64_t _sw_t = perf_now_us();
-+#endif
-     /*Render the draw task*/
-     switch(t->type) {
-         case LV_DRAW_TASK_TYPE_FILL:
-             lv_draw_sw_fill(t, t->draw_dsc, &t->area);
-+#if LV_DEBUG
-+            g_fill_us += perf_now_us() - _sw_t;
-+#endif
-             break;
-         case LV_DRAW_TASK_TYPE_BORDER:
-             lv_draw_sw_border(t, t->draw_dsc, &t->area);
-@@ -395,9 +403,15 @@ static void execute_drawing(lv_draw_task_t * t)
-             break;
-         case LV_DRAW_TASK_TYPE_LETTER:
-             lv_draw_sw_letter(t, t->draw_dsc, &t->area);
-+#if LV_DEBUG
-+            g_letter_us += perf_now_us() - _sw_t;
-+#endif
-             break;
-         case LV_DRAW_TASK_TYPE_LABEL:
-             lv_draw_sw_label(t, t->draw_dsc, &t->area);
-+#if LV_DEBUG
-+            g_letter_us += perf_now_us() - _sw_t;
-+#endif
-             break;
-         case LV_DRAW_TASK_TYPE_IMAGE:
-             lv_draw_sw_image(t, t->draw_dsc, &t->area);
-diff --git a/src/drivers/display/drm/lv_linux_drm.c b/src/drivers/display/drm/lv_linux_drm.c
-index 7440843a9..3d9878205 100644
---- a/src/drivers/display/drm/lv_linux_drm.c
-+++ b/src/drivers/display/drm/lv_linux_drm.c
-@@ -1048,6 +1048,11 @@ static int drm_setup_buffers(drm_dev_t * drm_dev)
- static void drm_flush_wait(lv_display_t * disp)
- {
-     drm_dev_t * drm_dev = lv_display_get_driver_data(disp);
-+#if LV_DEBUG
-+    extern uint64_t g_vsync_us;
-+    extern uint64_t perf_now_us(void);
-+    uint64_t _vt = perf_now_us();
-+#endif
- 
-     struct pollfd pfd;
-     pfd.fd = drm_dev->fd;
-@@ -1066,6 +1071,9 @@ static void drm_flush_wait(lv_display_t * disp)
-             return;
-         }
-     }
-+#if LV_DEBUG
-+    g_vsync_us += perf_now_us() - _vt;
-+#endif
- }
- 
- #if LV_DEBUG

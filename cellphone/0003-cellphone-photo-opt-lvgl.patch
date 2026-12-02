@@ -1,5 +1,5 @@
 diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
-index 6eb7e2ef4..98b17d365 100644
+index 6eb7e2e..98b17d3 100644
 --- a/demos/cellphone/lv_demo_cellphone.c
 +++ b/demos/cellphone/lv_demo_cellphone.c
 @@ -321,7 +321,7 @@ static lv_obj_t * s_overlay_host;
@@ -12,7 +12,7 @@ index 6eb7e2ef4..98b17d365 100644
  static uint32_t s_screen_event_hidden;
  
 diff --git a/demos/cellphone/lv_demo_cellphone_anim.c b/demos/cellphone/lv_demo_cellphone_anim.c
-index 912ab355e..1132479c0 100644
+index 912ab35..1132479 100644
 --- a/demos/cellphone/lv_demo_cellphone_anim.c
 +++ b/demos/cellphone/lv_demo_cellphone_anim.c
 @@ -62,6 +62,14 @@ void cellphone_anim_run(lv_obj_t * obj, lv_anim_exec_xcb_t exec_cb,
@@ -31,22 +31,18 @@ index 912ab355e..1132479c0 100644
      lv_anim_init(&a);
      lv_anim_set_var(&a, obj);
 diff --git a/demos/cellphone/lv_demo_cellphone_photo.c b/demos/cellphone/lv_demo_cellphone_photo.c
-index 583250e86..d21ed74aa 100644
+index 583250e..4069e63 100644
 --- a/demos/cellphone/lv_demo_cellphone_photo.c
 +++ b/demos/cellphone/lv_demo_cellphone_photo.c
-@@ -6,7 +6,11 @@
+@@ -6,6 +6,7 @@
  
  #include "lv_demo_cellphone_photo.h"
  #include "lv_demo_cellphone_anim.h"
 +#include "../../src/misc/cache/lv_cache.h"   /* lv_image_cache_drop */
  #include <stddef.h>
-+#if LV_DEBUG
-+#include <stdio.h>
-+#endif
  
  #if LV_USE_DEMO_CELLPHONE
- 
-@@ -58,7 +62,6 @@ typedef struct {
+@@ -58,7 +59,6 @@ typedef struct {
   *  STATIC VARIABLES
   **********************/
  static uint32_t s_selected_photo_idx;
@@ -54,7 +50,7 @@ index 583250e86..d21ed74aa 100644
  /* Runtime asset probe cache: 0 = unknown, 1 = present, 2 = missing.
   * Probes once on first source-mode query so a missing assets directory
   * silently falls back to dummy art without re-stating the FS each open. */
-@@ -72,20 +75,32 @@ static void thumb_click_cb(lv_event_t * e);
+@@ -72,20 +72,27 @@ static void thumb_click_cb(lv_event_t * e);
  static void viewer_tap_cb(lv_event_t * e);
  static void viewer_tile_changed_cb(lv_event_t * e);
  static void viewer_visibility_cb(lv_event_t * e);
@@ -84,15 +80,10 @@ index 583250e86..d21ed74aa 100644
                                      lv_event_cb_t click_cb, void * user_data);
 +static const void * photo_thumb_src(uint32_t i);
 +static bool photo_decode_file_to_buf(const char * path, uint8_t * buf, uint32_t w, uint32_t h);
-+#if LV_DEBUG
-+static void photo_mem_report(const char * tag);
-+#else
-+#define photo_mem_report(tag) ((void)0)
-+#endif
  static void create_dummy_art(lv_obj_t * parent, const cellphone_photo_asset_t * asset);
  static lv_color_t photo_color(uint32_t idx);
  static uint32_t photo_asset_index(const cellphone_photo_asset_t * asset);
-@@ -108,7 +123,24 @@ static lv_obj_t * s_viewer_counter_label;
+@@ -108,7 +115,24 @@ static lv_obj_t * s_viewer_counter_label;
  static lv_obj_t * s_viewer_images[PHOTO_COUNT];
  static lv_timer_t * s_viewer_load_timer;
  static bool s_fullscreen;
@@ -118,7 +109,7 @@ index 583250e86..d21ed74aa 100644
  
  /**********************
   *   GLOBAL FUNCTIONS
-@@ -166,11 +198,12 @@ lv_obj_t * cellphone_photo_create(lv_obj_t * parent)
+@@ -166,7 +190,7 @@ lv_obj_t * cellphone_photo_create(lv_obj_t * parent)
          lv_obj_set_grid_cell(thumb,
                               LV_GRID_ALIGN_STRETCH, col, 1,
                               LV_GRID_ALIGN_STRETCH, row, 1);
@@ -127,12 +118,7 @@ index 583250e86..d21ed74aa 100644
                            true, true, THUMB_RADIUS, THUMB_LABEL_H,
                            thumb_click_cb, (void *)(uintptr_t)i);
      }
- 
-+    photo_mem_report("grid-enter");
-     return parent;
- }
- 
-@@ -237,7 +270,13 @@ const char * cellphone_photo_source_name(void)
+@@ -237,7 +261,13 @@ const char * cellphone_photo_source_name(void)
  static void thumb_click_cb(lv_event_t * e)
  {
      s_selected_photo_idx = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
@@ -146,7 +132,7 @@ index 583250e86..d21ed74aa 100644
  }
  
  static lv_obj_t * photo_viewer_create(lv_obj_t * parent)
-@@ -246,9 +285,16 @@ static lv_obj_t * photo_viewer_create(lv_obj_t * parent)
+@@ -246,9 +276,16 @@ static lv_obj_t * photo_viewer_create(lv_obj_t * parent)
  
      viewer_cancel_load_timer();
      s_fullscreen = false;
@@ -165,7 +151,7 @@ index 583250e86..d21ed74aa 100644
  
      lv_obj_set_size(parent, CELLPHONE_CONTENT_W, CELLPHONE_CONTENT_H);
      cellphone_obj_paint_fill(parent, lv_color_black());
-@@ -303,16 +349,19 @@ static lv_obj_t * photo_viewer_create(lv_obj_t * parent)
+@@ -303,16 +340,18 @@ static lv_obj_t * photo_viewer_create(lv_obj_t * parent)
          /* Radius 0 on fullscreen tiles: a non-zero radius with clip_corner
           * makes lv_refr allocate two ARGB8888 corner-mask layers per draw
           * (~width * radius * 4 * 2 bytes), a ~19 KiB transient at 240x10. */
@@ -186,11 +172,10 @@ index 583250e86..d21ed74aa 100644
 +    lv_obj_add_event_cb(tv, viewer_scroll_cb, LV_EVENT_SCROLL, NULL);
 +    viewer_bind_tiles();
 +    viewer_ensure_decode_timer();
-+    photo_mem_report("viewer-enter");
      lv_tileview_set_tile_by_index(tv, s_selected_photo_idx, 0, LV_ANIM_OFF);
  
      lv_obj_add_event_cb(parent, viewer_delete_cb, LV_EVENT_DELETE, NULL);
-@@ -339,9 +388,10 @@ static void viewer_delete_cb(lv_event_t * e)
+@@ -339,9 +378,9 @@ static void viewer_delete_cb(lv_event_t * e)
      s_viewer_counter = NULL;
      s_viewer_counter_label = NULL;
      viewer_cancel_load_timer();
@@ -199,11 +184,10 @@ index 583250e86..d21ed74aa 100644
 +    photo_ram_free();
      lv_memzero(s_viewer_images, sizeof(s_viewer_images));
 +    lv_memzero(s_bound, sizeof(s_bound));
-+    photo_mem_report("viewer-exit");
  }
  
  /* Toggle fullscreen by sliding the viewer chrome off-screen and back. */
-@@ -388,7 +438,8 @@ static void viewer_tile_changed_cb(lv_event_t * e)
+@@ -388,7 +427,8 @@ static void viewer_tile_changed_cb(lv_event_t * e)
      if(new_idx == s_selected_photo_idx) return;
  
      s_selected_photo_idx = new_idx;
@@ -213,7 +197,7 @@ index 583250e86..d21ed74aa 100644
      update_counter_label(s_selected_photo_idx);
      viewer_set_active_title(s_selected_photo_idx);
  }
-@@ -405,19 +456,10 @@ static void viewer_visibility_cb(lv_event_t * e)
+@@ -405,19 +445,10 @@ static void viewer_visibility_cb(lv_event_t * e)
          return;
      }
      if(code == (lv_event_code_t)cellphone_screen_event_shown()) {
@@ -234,7 +218,7 @@ index 583250e86..d21ed74aa 100644
  static void viewer_cancel_load_timer(void)
  {
      if(s_viewer_load_timer) {
-@@ -426,69 +468,228 @@ static void viewer_cancel_load_timer(void)
+@@ -426,69 +457,212 @@ static void viewer_cancel_load_timer(void)
      }
  }
  
@@ -324,9 +308,8 @@ index 583250e86..d21ed74aa 100644
 -    viewer_schedule_loaded_image_sync();
 +    s_ram_holds[slot] = (int32_t)idx;
 +    lv_image_cache_drop(&s_ram_dsc[slot]);    /* slot reused in place: drop stale cached decode */
- }
- 
--static void viewer_sync_loaded_images(void)
++}
++
 +/* Return a RAM-cached thumbnail image source (decoded once on first use), or the
 + * file path if the cache can't be populated. Lets the grid prime the cache so the
 + * viewer can show thumbnails instantly without per-frame re-decoding. */
@@ -357,23 +340,9 @@ index 583250e86..d21ed74aa 100644
 +    s_thumb_dsc[i].data_size     = sz;
 +    s_thumb_buf[i] = b;
 +    return (const void *)&s_thumb_dsc[i];
-+}
-+
-+#if LV_DEBUG
-+static void photo_mem_report(const char * tag)
-+{
-+    lv_mem_monitor_t m;
-+    lv_mem_monitor(&m);
-+    printf("[LVMEM %-14s] used=%u/%u KB (%u%%) free=%u KB biggest_free=%u KB max_used=%u KB frag=%u%%\n",
-+           tag,
-+           (unsigned)((m.total_size - m.free_size) >> 10), (unsigned)(m.total_size >> 10),
-+           (unsigned)m.used_pct, (unsigned)(m.free_size >> 10),
-+           (unsigned)(m.free_biggest_size >> 10), (unsigned)(m.max_used >> 10),
-+           (unsigned)m.frag_pct);
-+    fflush(stdout);
-+}
-+#endif
-+
+ }
+ 
+-static void viewer_sync_loaded_images(void)
 +/* Point each tile at decoded RAM (if resident), a thumb (placeholder), or NULL
 + * (outside the +-1 window). All candidates are stable pointers, so s_bound[]
 + * pointer-identity is enough to skip redundant re-binds. */
@@ -487,7 +456,6 @@ index 583250e86..d21ed74aa 100644
 +
 +    bool did = viewer_decode_one_pending();
 +    viewer_bind_tiles();                       /* reveal whatever just became resident */
-+    if(did) photo_mem_report("after-decode");
 +    if(!did) {                                 /* whole window resident: stop pumping */
 +        lv_timer_delete(timer);
 +        s_viewer_load_timer = NULL;
@@ -505,7 +473,7 @@ index 583250e86..d21ed74aa 100644
  }
  
  static void viewer_set_active_title(uint32_t photo_idx)
-@@ -523,7 +724,7 @@ static void init_photo_surface(lv_obj_t * obj, bool clickable,
+@@ -523,7 +697,7 @@ static void init_photo_surface(lv_obj_t * obj, bool clickable,
  }
  
  static lv_obj_t * create_photo_card(lv_obj_t * parent, const cellphone_photo_asset_t * asset,
@@ -514,7 +482,7 @@ index 583250e86..d21ed74aa 100644
                                      lv_coord_t radius, lv_coord_t label_h,
                                      lv_event_cb_t click_cb, void * user_data)
  {
-@@ -534,7 +735,10 @@ static lv_obj_t * create_photo_card(lv_obj_t * parent, const cellphone_photo_ass
+@@ -534,7 +708,10 @@ static lv_obj_t * create_photo_card(lv_obj_t * parent, const cellphone_photo_ass
          img = lv_image_create(parent);
          if(img == NULL) return NULL;
          lv_obj_set_size(img, LV_PCT(100), LV_PCT(100));
@@ -526,154 +494,8 @@ index 583250e86..d21ed74aa 100644
          if(image_path != NULL) lv_image_set_src(img, image_path);
  
          if(show_caption) {
-diff --git a/src/draw/lv_draw_image.c b/src/draw/lv_draw_image.c
-index dc2155869..f0a637614 100644
---- a/src/draw/lv_draw_image.c
-+++ b/src/draw/lv_draw_image.c
-@@ -13,6 +13,18 @@
- #include "lv_draw_private.h"
- #include "../core/lv_obj_private.h"
- 
-+#if LV_DEBUG
-+#include <time.h>
-+uint64_t g_io_us, g_io_bytes, g_decode_us, g_blit_us, g_flush_us, g_mcu_cnt, g_img_cnt;
-+uint64_t g_idct_us, g_yuv_us;   /* sub-parts of decode */
-+uint64_t perf_now_us(void)
-+{
-+    struct timespec ts;
-+    clock_gettime(CLOCK_MONOTONIC, &ts);
-+    return (uint64_t)ts.tv_sec * 1000000ULL + ts.tv_nsec / 1000;
-+}
-+#endif
-+
- /*********************
-  *      DEFINES
-  *********************/
-@@ -350,9 +362,19 @@ static void img_decode_and_draw(lv_draw_task_t * t, const lv_draw_image_dsc_t *
-     sup.palette = decoder_dsc->palette;
-     sup.palette_size = decoder_dsc->palette_size;
- 
-+#if LV_DEBUG
-+    g_img_cnt++;
-+#endif
-+
-     /*The whole image is available, just draw it*/
-     if(decoder_dsc->decoded && (relative_decoded_area == NULL || relative_decoded_area->x1 == LV_COORD_MIN)) {
-+#if LV_DEBUG
-+        uint64_t _t = perf_now_us();
-+#endif
-         draw_core_cb(t, draw_dsc, decoder_dsc, &sup, img_area, clipped_img_area);
-+#if LV_DEBUG
-+        g_blit_us += perf_now_us() - _t;
-+#endif
-     }
-     /*Draw in smaller pieces*/
-     else {
-@@ -375,8 +397,14 @@ static void img_decode_and_draw(lv_draw_task_t * t, const lv_draw_image_dsc_t *
-                 /*Limit draw area to the current decoded area and draw the image*/
-                 lv_area_t clipped_img_area_sub;
-                 if(lv_area_intersect(&clipped_img_area_sub, clipped_img_area, &absolute_decoded_area)) {
-+#if LV_DEBUG
-+                    uint64_t _t = perf_now_us();
-+#endif
-                     draw_core_cb(t, draw_dsc, decoder_dsc, &sup,
-                                  &absolute_decoded_area, &clipped_img_area_sub);
-+#if LV_DEBUG
-+                    g_blit_us += perf_now_us() - _t;
-+#endif
-                 }
-             }
-         }
-diff --git a/src/drivers/display/drm/lv_linux_drm.c b/src/drivers/display/drm/lv_linux_drm.c
-index 0714cc3df..7440843a9 100644
---- a/src/drivers/display/drm/lv_linux_drm.c
-+++ b/src/drivers/display/drm/lv_linux_drm.c
-@@ -112,6 +112,9 @@ static int drm_setup_buffers(drm_dev_t * drm_dev);
- static int drm_dmabuf_set_plane(drm_dev_t * drm_dev, drm_buffer_t * buf);
- static void drm_flush_wait(lv_display_t * drm_dev);
- static void drm_flush(lv_display_t * disp, const lv_area_t * area, uint8_t * px_map);
-+#if LV_DEBUG
-+static void drm_flush_timed(lv_display_t * disp, const lv_area_t * area, uint8_t * px_map);
-+#endif
- static void drm_dmabuf_set_active_buf(lv_event_t * event);
- static void drm_del_event_cb(lv_event_t * event);
- 
-@@ -149,7 +152,11 @@ lv_display_t * lv_linux_drm_create(void)
-     }
-     lv_display_set_driver_data(disp, drm_dev);
-     lv_display_set_flush_wait_cb(disp, drm_flush_wait);
-+#if LV_DEBUG
-+    lv_display_set_flush_cb(disp, drm_flush_timed);
-+#else
-     lv_display_set_flush_cb(disp, drm_flush);
-+#endif
-     lv_display_add_event_cb(disp, drm_del_event_cb, LV_EVENT_DELETE, NULL);
- 
-     return disp;
-@@ -1061,6 +1068,17 @@ static void drm_flush_wait(lv_display_t * disp)
-     }
- }
- 
-+#if LV_DEBUG
-+static void drm_flush_timed(lv_display_t * disp, const lv_area_t * area, uint8_t * px_map)
-+{
-+    extern uint64_t g_flush_us;
-+    extern uint64_t perf_now_us(void);
-+    uint64_t _t = perf_now_us();
-+    drm_flush(disp, area, px_map);
-+    g_flush_us += perf_now_us() - _t;
-+}
-+#endif
-+
- static void drm_flush(lv_display_t * disp, const lv_area_t * area, uint8_t * px_map)
- {
-     if(!lv_display_flush_is_last(disp)) return;
-diff --git a/src/drivers/display/fb/lv_linux_fbdev.c b/src/drivers/display/fb/lv_linux_fbdev.c
-index c7e0ad195..07ab5cb85 100644
---- a/src/drivers/display/fb/lv_linux_fbdev.c
-+++ b/src/drivers/display/fb/lv_linux_fbdev.c
-@@ -79,6 +79,9 @@ typedef struct {
- 
- static void del_event_cb(lv_event_t * e);
- static void flush_cb(lv_display_t * disp, const lv_area_t * area, uint8_t * color_p);
-+#if LV_DEBUG
-+static void flush_cb_timed(lv_display_t * disp, const lv_area_t * area, uint8_t * color_p);
-+#endif
- static uint32_t tick_get_cb(void);
- 
- /**********************
-@@ -116,7 +119,11 @@ lv_display_t * lv_linux_fbdev_create(void)
-     }
-     dsc->fbfd = -1;
-     lv_display_set_driver_data(disp, dsc);
-+#if LV_DEBUG
-+    lv_display_set_flush_cb(disp, flush_cb_timed);
-+#else
-     lv_display_set_flush_cb(disp, flush_cb);
-+#endif
-     lv_display_add_event_cb(disp, del_event_cb, LV_EVENT_DELETE, NULL);
- 
-     return disp;
-@@ -305,6 +312,17 @@ static void del_event_cb(lv_event_t * e)
-     lv_display_set_driver_data(disp, NULL);
- }
- 
-+#if LV_DEBUG
-+static void flush_cb_timed(lv_display_t * disp, const lv_area_t * area, uint8_t * color_p)
-+{
-+    extern uint64_t g_flush_us;
-+    extern uint64_t perf_now_us(void);
-+    uint64_t _t = perf_now_us();
-+    flush_cb(disp, area, color_p);
-+    g_flush_us += perf_now_us() - _t;
-+}
-+#endif
-+
- static void flush_cb(lv_display_t * disp, const lv_area_t * area, uint8_t * color_p)
- {
-     lv_linux_fb_t * dsc = lv_display_get_driver_data(disp);
 diff --git a/src/libs/tjpgd/lv_tjpgd.c b/src/libs/tjpgd/lv_tjpgd.c
-index f8ec29b59..099579e92 100644
+index f8ec29b..d4cf6d0 100644
 --- a/src/libs/tjpgd/lv_tjpgd.c
 +++ b/src/libs/tjpgd/lv_tjpgd.c
 @@ -22,7 +22,7 @@
@@ -720,41 +542,7 @@ index f8ec29b59..099579e92 100644
              return LV_RESULT_OK;
          }
      }
-@@ -135,15 +139,33 @@ static size_t input_func(JDEC * jd, uint8_t * buff, size_t ndata)
-     lv_fs_file_t * f = jd->device;
-     if(!f) return 0;
- 
-+#if LV_DEBUG
-+    extern uint64_t g_io_us, g_io_bytes;
-+    extern uint64_t perf_now_us(void);
-+#endif
-+
-     if(buff) {
-         uint32_t rn = 0;
-+#if LV_DEBUG
-+        uint64_t _t = perf_now_us();
-+#endif
-         lv_fs_read(f, buff, (uint32_t)ndata, &rn);
-+#if LV_DEBUG
-+        g_io_us += perf_now_us() - _t;
-+        g_io_bytes += rn;
-+#endif
-         return rn;
-     }
-     else {
-         uint32_t pos;
-+#if LV_DEBUG
-+        uint64_t _t = perf_now_us();
-+#endif
-         lv_fs_tell(f, &pos);
-         lv_fs_seek(f, (uint32_t)(ndata + pos),  LV_FS_SEEK_SET);
-+#if LV_DEBUG
-+        g_io_us += perf_now_us() - _t;
-+#endif
-         return ndata;
-     }
-     return 0;
-@@ -202,10 +224,10 @@ static lv_result_t decoder_open(lv_image_decoder_t * decoder, lv_image_decoder_d
+@@ -202,10 +206,10 @@ static lv_result_t decoder_open(lv_image_decoder_t * decoder, lv_image_decoder_d
      }
  
      dsc->user_data = session;
@@ -767,7 +555,7 @@ index f8ec29b59..099579e92 100644
  
      return LV_RESULT_OK;
  
-@@ -270,7 +292,7 @@ static lv_result_t decoder_get_area(lv_image_decoder_t * decoder, lv_image_decod
+@@ -270,7 +274,7 @@ static lv_result_t decoder_get_area(lv_image_decoder_t * decoder, lv_image_decod
  
      decoded->header.w = lv_area_get_width(decoded_area);
      decoded->header.h = lv_area_get_height(decoded_area);
@@ -776,46 +564,8 @@ index f8ec29b59..099579e92 100644
      decoded->data_size = decoded->header.stride * decoded->header.h;
  
      /* Process restart interval if enabled */
-@@ -284,6 +306,12 @@ static lv_result_t decoder_get_area(lv_image_decoder_t * decoder, lv_image_decod
-         jd->rst = 1;
-     }
- 
-+#if LV_DEBUG
-+    extern uint64_t g_decode_us, g_io_us, g_yuv_us, g_mcu_cnt;
-+    extern uint64_t perf_now_us(void);
-+    uint64_t _io0 = g_io_us, _t = perf_now_us();
-+#endif
-+
-     /* Load an MCU (decompress huffman coded stream, dequantize and apply IDCT) */
-     rc = jd_mcu_load(jd);
-     if(rc != JDR_OK) {
-@@ -291,6 +319,10 @@ static lv_result_t decoder_get_area(lv_image_decoder_t * decoder, lv_image_decod
-         return LV_RESULT_INVALID;
-     }
- 
-+#if LV_DEBUG
-+    uint64_t _tload_end = perf_now_us();
-+#endif
-+
-     /* Output the MCU (YCbCr to RGB, scaling and output) */
-     rc = jd_mcu_output(jd, NULL, decoded_area->x1, decoded_area->y1);
-     if(rc != JDR_OK) {
-@@ -298,6 +330,13 @@ static lv_result_t decoder_get_area(lv_image_decoder_t * decoder, lv_image_decod
-         return LV_RESULT_INVALID;
-     }
- 
-+#if LV_DEBUG
-+    uint64_t _now = perf_now_us();
-+    g_yuv_us    += _now - _tload_end;                       /* YCbCr->RGB output */
-+    g_decode_us += (_now - _t) - (g_io_us - _io0);          /* total decode, io removed */
-+    g_mcu_cnt++;
-+#endif
-+
-     return LV_RESULT_OK;
- }
- 
 diff --git a/src/libs/tjpgd/tjpgd.c b/src/libs/tjpgd/tjpgd.c
-index 7152adf17..0f886aecd 100644
+index 7152adf..dcf79ee 100644
 --- a/src/libs/tjpgd/tjpgd.c
 +++ b/src/libs/tjpgd/tjpgd.c
 @@ -34,6 +34,15 @@
@@ -834,23 +584,7 @@ index 7152adf17..0f886aecd 100644
  
  /*-----------------------------------------------*/
  /* Zigzag-order to raster-order conversion table */
-@@ -806,7 +815,15 @@ JRESULT jd_mcu_load(
-                     }
-                 }
-                 else {
-+#if LV_DEBUG
-+                    extern uint64_t g_idct_us;
-+                    extern uint64_t perf_now_us(void);
-+                    uint64_t _ti = perf_now_us();
-+#endif
-                     block_idct(tmp, bp);    /* Apply IDCT and store the block to the MCU buffer */
-+#if LV_DEBUG
-+                    g_idct_us += perf_now_us() - _ti;
-+#endif
-                 }
-             }
-         }
-@@ -860,34 +877,49 @@ JRESULT jd_mcu_output(
+@@ -860,34 +869,49 @@ JRESULT jd_mcu_output(
      if(!JD_USE_SCALE || jd->scale != 3) {   /* Not for 1/8 scaling */
          pix = (uint8_t *)jd->workbuf;
  
@@ -923,7 +657,7 @@ index 7152adf17..0f886aecd 100644
      }
  
      /* Squeeze up pixel table if a part of MCU is to be truncated */
-@@ -898,30 +930,20 @@ JRESULT jd_mcu_output(
+@@ -898,30 +922,20 @@ JRESULT jd_mcu_output(
  
          s = d = (uint8_t *)jd->workbuf;
          for(yi = 0; yi < ry; yi++) {
@@ -964,7 +698,7 @@ index 7152adf17..0f886aecd 100644
      /* Output the rectangular */
      if(outfunc) return  outfunc(jd, jd->workbuf, &rect) ? JDR_OK : JDR_INTR;
 diff --git a/src/libs/tjpgd/tjpgdcnf.h b/src/libs/tjpgd/tjpgdcnf.h
-index dc27d6a95..fbf191540 100644
+index dc27d6a..fbf1915 100644
 --- a/src/libs/tjpgd/tjpgdcnf.h
 +++ b/src/libs/tjpgd/tjpgdcnf.h
 @@ -5,7 +5,7 @@
