@@ -1,0 +1,206 @@
+# Patches
+
+這份文件回答一個問題：**「每個 repo 的變更是怎麼被記錄成 patch 的，以及這些 patch
+怎麼進到 GitHub」**。
+
+架構背景與目錄結構請先看 `Architecture.md`（其中「Patch 檔案的角色小結」是本文件的
+摘要版）；「改了 X 要跑什麼指令」請看 `WorkFlow.md`。本文件只談**產生**與**發布**，
+不談建置指令。
+
+## Repo 地圖
+
+專案底下有 4 個獨立 git repo，外加一份非 git 的 buildroot tarball：
+
+| 來源 | 位置 | remote | 變更如何記錄 |
+|---|---|---|---|
+| 主 repo | `.` | `sakinu/stm32f429-linux`（README 指上游 `rota1001/stm32f429-linux`） | 直接 commit，並收納全部 patch 檔 |
+| doomgeneric | `doomgeneric/` | `sakinu/doomgeneric` | 每個 commit **同時加一個** `NNNN-*.patch` |
+| lv_port_linux | `cellphone/lv_port_linux/` | `rota1001/lv_port_linux`（上游，無推送權） | 工作目錄未提交的修改 → `cellphone/*-port.patch` |
+| lvgl | `…/lv_port_linux/lvgl/` | submodule，branch `stm32f429` | 同上 → `cellphone/*-lvgl.patch` |
+| tslib | `cellphone/tslib/` | clone | 無 patch，只供建置連結 |
+| buildroot | `buildroot-2026.02/` | tar.xz，**非 git** | `patches/buildroot/` |
+
+主 repo 追蹤 56 個 patch 檔：`patches/linux/` 21、`patches/musl/` 17、
+`patches/buildroot/` 11、`patches/afboot-stm32/` 1、`cellphone/` 6。`doomgeneric/*.patch` 不在主 repo 裡，它們
+屬於那個獨立 repo。
+
+## 五種 patch 產生方式
+
+同樣叫 `.patch`，產生來源其實有五種，header 一看就能分辨。
+
+### 1. `patches/linux/`（21 個）— `git format-patch`
+
+```
+From d551f723ce0666d368d5d8faa5c326cc018b2bd7 Mon Sep 17 00:00:00 2001
+From: Chisheng Chen <…>
+Date: Tue, 12 May 2026 19:27:39 +0800
+Subject: [PATCH 19/20] Add time no set wallclock
+```
+
+有完整 SHA、作者、日期與 `[PATCH N/20]`，表示來自一個**外部 kernel git clone** 的
+完整序列，用 `git format-patch` 匯出。前 20 個是一次性產生的整串；`0021`（SDIO TX FIFO 修正）是
+之後接續編號加上去的。
+
+### 2. `patches/buildroot/`（11 個）— format-patch，但分批編號
+
+`0003-Add-romfs.patch` 的 header 是 `Subject: [PATCH 3/3]` —— 分母是 **3** 而不是
+11。這表示這 11 個不是一次匯出的，而是多次分批產生、每批自己從 1 開始編號，再手動
+重新命名併入同一個目錄。
+
+> 看 `[PATCH N/M]` 的 M 不等於目錄檔案數時，不要以為漏檔了。
+
+### 3. `patches/musl/`（0007–0024，17 個）— 外部匯入
+
+```
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: cortexm-linux <…>
+Subject: [PATCH] musl fdpic add crtreloc.c for static FDPIC self-relocation
+
+Upstream: https://github.com/jserv/cortexm-linux/blob/main/support/arm-fdpic-crtreloc.c
+```
+
+SHA 是全零、作者是外部專案、並帶 `Upstream:` 行 —— 這些是從 jserv 的
+cortexm-linux 搬過來的，不是本專案產生的。
+
+編號從 **0007** 起跳是因為 buildroot 的 `package/musl/` 已經自帶 `0001`–`0006`
+（`0001-avoid-kernel-if_ether.h.patch` 等），本專案的序列必須接下去才不會撞號。
+另外 `0015` 是跳號的，序列並不連續。
+
+### 4. `patches/afboot-stm32/`（1 個）— 手寫
+
+```
+Subject: [PATCH] Enable DBG_SLEEP for debugger attach
+
+Linux idles in WFI. With DBGMCU_CR.DBG_SLEEP cleared (its power-on
+value), HCLK stops in Sleep mode and an SWD attach to the running
+kernel fails ...
+---
+```
+
+只有 `Subject:` + 說明文字 + `---` + diff，沒有 From/SHA/Date。純手寫，說明本身就是
+patch 的主要價值（記錄為什麼需要它）。
+
+### 5. `cellphone/`（6 個）與 `doomgeneric/`（6 個）— 純 `git diff`
+
+完全沒有 header，第一行就是 `diff --git`。
+
+**doomgeneric** 的規則最明確：每個 commit 在改原始碼的同時，新增一個等於
+`git diff <commit>~1 <commit> -- doomgeneric/` 的 patch 檔。
+
+```
+0337c0a  0004-run-draw-loops-from-internal-sram.patch | 171 +++++
+         doomgeneric/r_draw.c                         |  93 ++++
+         doomgeneric/r_draw.h                          |   3 +
+```
+
+**cellphone** 的兩種後綴對應套用位置，不是對應內容主題：
+
+- `*-port.patch` → 從 `lv_port_linux/` 根目錄套用
+- `*-lvgl.patch` → 從 `lvgl/` 子模組套用（`patch -p1 -d lvgl`）
+
+同一個功能常常同時需要兩個檔（例如 `0003`+`0004` 是 home-cache 的 port 與 lvgl 兩
+半）。
+
+## 套用機制：誰在什麼時候打 patch
+
+四種不同的套用路徑，都由 `fetch.sh` 的 `patch_buildroot()` 或各自的 build script
+負責：
+
+| 對象 | 機制 |
+|---|---|
+| buildroot 本體 | `fetch.sh` 用 `patch -p1` 迴圈直接打進解壓後的樹（buildroot 不是 package，沒有自動機制） |
+| linux、afboot-stm32 | `fetch.sh` 複製到 `board/…/stm32f429-disco/patches/<pkg>/`，由 `BR2_GLOBAL_PATCH_DIR` 自動套用 |
+| musl | `fetch.sh` 複製到 `package/musl/`，走 buildroot 的 per-package patch 慣例 |
+| cellphone | `cellphone-build.sh` 明確呼叫 `patch -p1`，`-lvgl` 那些多一個 `-d lvgl` |
+| **doomgeneric** | **不套用**。`doom-build.sh` 直接編譯 `doomgeneric/doomgeneric/` 工作目錄 |
+
+`fetch.sh` 同時也把四份設定檔複製進 buildroot：
+
+```
+buildroot.config       → configs/stm32f429_disco_xip_defconfig
+linux.config           → board/stmicroelectronics/stm32f429-disco/
+busybox-minimal.config → package/busybox/
+uClibc-ng.config       → package/uclibc/
+```
+
+### source of truth 在哪裡不一樣
+
+這是最容易搞錯的一點：
+
+- **buildroot / linux / musl / cellphone**：patch 檔是唯一的 source of truth。直接
+  改已解壓或已 clone 的樹（`buildroot-2026.02/`、`cellphone/lv_port_linux/`），下次
+  乾淨建置就會被覆蓋掉。
+- **doomgeneric**：原始碼本身是 source of truth，patch 只是歷史記錄與可攜版本。
+
+## `generate_patch.sh` 不是維護 series 的工具
+
+容易誤會的一支腳本。它做的是：
+
+```sh
+diff -urN tmp/linux-7.0  buildroot-2026.02/output/build/linux-7.0  > linux.patch
+```
+
+把乾淨的 kernel tarball 跟建置樹整體比對，產出**單一**的 `linux.patch`。那不是
+`patches/linux/` 那串編號序列，而且 `linux.patch` 與 `tmp/` 都沒被 git 追蹤。
+
+用途是看「目前總共偏離上游多少」，不是用來產生或更新 patch series 的。要新增一個
+編號 patch，得回到外部 kernel git clone 裡 commit 再 `format-patch`。
+
+## 如何發上 GitHub
+
+主 repo 的 patch 都是**普通檔案**，沒有用 submodule 或外部引用，所以
+`git push` 就等於發布整套 patchset。
+
+CI 定義在 `.github/workflows/build.yml`：
+
+```yaml
+on: push / pull_request to main, workflow_dispatch
+runs-on: ubuntu-24.04
+steps:
+  - 清出磁碟空間（移除 dotnet / android / ghc）
+  - actions/checkout@v6 (fetch-depth: 1)
+  - apt install build-essential libncurses-dev rsync bc cpio python3 unzip wget git file
+  - make          # = fetch defconfig build doom rootfs-ext2
+  - ./check.sh
+```
+
+`check.sh` 檢查 13 個產出檔案存在（`xipImage`、`rootfs.romfs`、`rootfs/lib/libc.so`、
+`libts.so.0`、`libevdev.so`、`libdrm.so.2`、`lvglsim`、`rootfs-ext2.img` 等），
+再印出 lib 清單與 `lvglsim` 的 `NEEDED`。
+
+**所以 CI 驗證的命題是：「這套 patch series 能否在一台乾淨的 ubuntu-24.04 上從零完
+整建置出可用映像」。** 它不跑板子、不測效能、不驗正確性。
+
+### 推論出來的幾條規則
+
+1. **任何建置需要的檔案都必須被 git 追蹤**，否則 CI 會失敗（它只有
+   `fetch-depth: 1` 的 checkout，拿不到你本機的未追蹤檔案）。
+2. **`Makefile` 新增 target 時，它引用的原始碼必須一起 commit。**
+3. **gitlink 沒有 `.gitmodules` 就拿不到內容**：全新 clone 的 `doomgeneric/` 是空目錄。
+4. `tools/`、`knowledge/`、`profiles/`、`meeting/`、`datasheet/`、`AGENTS.md`、`.claude/`
+   都在 `.gitignore` 裡，不會隨 repo 發布；要公開的資訊寫進 `Documentation/`。
+
+## 目前已知的缺口
+
+2026-12-03 檢查的狀態，修掉之後請更新這一節：
+
+| 缺口 | 影響 |
+|---|---|
+| `doomgeneric`、`cellphone/lv_port_linux`、`cellphone/tslib` 是 gitlink，但沒有 `.gitmodules` | 全新 clone 的 `doomgeneric/` 是空的，`make doom` 無法執行；`git submodule` 指令會報錯 |
+| doomgeneric 的 gitlink 停在 `df51d75`，開發已到 `zone-purge-retry` 的 `693366f` | 主 repo 記錄的不是實際使用的版本 |
+| `cellphone-build.sh` clone `lv_port_linux`（`cellphone` 分支）和 tslib 時沒有固定 commit | 上游一更新，patch 可能套不上，建置結果也無法重現 |
+
+## 新增一個 patch 的流程速查
+
+| 要改的對象 | 做法 |
+|---|---|
+| Linux kernel | 外部 kernel git clone 裡 commit → `git format-patch` → 放進 `patches/linux/`，接續編號 |
+| buildroot | 同上，但在 buildroot 的 git clone 裡做；注意 `[PATCH N/M]` 的 M 會是該批數量 |
+| musl | 多為外部匯入；自製的話沿用相同 header 格式並接 `0024` 往下編 |
+| afboot-stm32 | 手寫 `Subject:` + 說明 + `---` + diff |
+| lv_port_linux / lvgl | 在工作目錄改好 → `git diff` 導出 → 依套用位置命名 `*-port` / `*-lvgl` |
+| doomgeneric | 在 `doomgeneric/` repo 改好 → `git diff HEAD~1 HEAD -- doomgeneric/` → 與原始碼同一個 commit 一起提交 |
+
+> doomgeneric 的 `.gitignore` 含有 `doomgeneric` 這一行，所以要用
+> `git add -u -- doomgeneric/<file>` 才加得進去。另外該 repo 的工作目錄長期有未提交
+> 的編輯，產生 patch 時務必用 commit range，不要用工作目錄的 diff。

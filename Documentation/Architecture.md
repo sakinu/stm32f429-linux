@@ -1,0 +1,192 @@
+# Architecture
+
+## 這個專案在做什麼
+
+在 STM32F429-Discovery（Cortex-M4，實際跑 168MHz、內部 flash 2MB、內部 SRAM 256KB、外接
+SDRAM）這種等級的微控制器上跑一套**真正的 Linux**（no-MMU / XIP，musl libc），並在
+上面跑一個從零搭起來的 LVGL「手機模擬器」UI（`cellphone`）跟一個 DOOM 移植版
+（`doomgeneric`），驗證一整套 Linux 使用者空間軟體棧（buildroot、DRM/KMS、觸控、
+動態連結）能在這種資源等級的硬體上撐到什麼程度。
+
+延伸自作者前一個里程碑（1MB RAM 的 STM32H750 上跑 Linux），這次改用 STM32F429 的
+外接 SDRAM 探索更完整的軟體棧。
+
+## 目錄結構總覽
+
+```
+stm32f429-linux/
+├── Makefile                  # 唯一的進入點；所有 build 動作都從這裡發動
+├── fetch.sh                  # 下載/解壓 buildroot、套用 patches/、複製各種 .config
+├── check.sh                  # 建置後檢查關鍵產出檔案是否存在（CI 用）
+├── generate_patch.sh         # 從 buildroot 內建好的 kernel tree 反推 linux.patch（維護用）
+│
+├── buildroot.config          # 頂層 buildroot defconfig（複製進 buildroot 樹）
+├── linux.config               # kernel defconfig 片段（複製到 board 目錄）
+├── busybox-minimal.config     # busybox defconfig
+├── uClibc-ng.config           # uClibc 設定（備用，實際跑 musl）
+├── patches/
+│   ├── buildroot/*.patch     # 修補 buildroot 本身（board 定義、post-build 腳本等）
+│   ├── linux/*.patch         # 修補 kernel（romfs-as-rootfs、裁減排程器、關掉不必要功能…）
+│   ├── afboot-stm32/*.patch  # 修補 bootloader（開 DBG_SLEEP，讓 SWD 能連上閒置的 kernel）
+│   └── musl/*.patch          # 修補 musl libc（FDPIC 動態連結相關，見下方說明）
+│
+├── init/                      # PID 1：極簡 C 程式，掛載 SD 卡、exec 進 busybox sh
+│   ├── init.c
+│   └── Makefile
+│
+├── cellphone/                 # LVGL「手機模擬器」App（見下方「顯示與圖形架構」）
+│   ├── cellphone-build.sh
+│   ├── 0001~0006-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
+│   ├── lv_port_linux/         # 每次 full build 都會重新 clone 出來的上游樹（主 repo 只有 gitlink）
+│   └── tslib/                 # 觸控輸入函式庫（從上游 clone，一次性建置後快取）
+│
+├── doomgeneric/                # DOOM 移植（見下方「DOOM 架構」）
+│   ├── doom-build.sh
+│   ├── 0001-doom-stm32f429-drm-nommu.patch   # 這個專案對 doomgeneric 做的修改的「可攜記錄」
+│   └── doomgeneric/            # 巢狀 git repo（未登記在 .gitmodules，等同 submodule 的效果）
+│
+├── buildroot-2026.02/          # `fetch.sh` 解壓出來的 buildroot 樹（.gitignore，不進 git）
+├── rootfs/                     # `make initromfs` 產生：極簡 romfs，燒進 XIP flash
+├── rootfs-ext2/ , rootfs-ext2.img  # `make rootfs-ext2` 產生：SD 卡上的實際應用程式檔案系統
+└── datasheet/                  # STM32F427/F429 datasheet (DS9405)，查硬體週邊規格用
+```
+
+## 開機與執行期架構：兩層 rootfs
+
+因為內部 flash/SRAM 極度吃緊，這個專案刻意把 rootfs 拆成兩層：
+
+```
+內部 flash (XIP, 0x08000000起)          SD 卡 (/dev/mmcblk0p1)
+┌─────────────────────────────┐        ┌──────────────────────────┐
+│ afboot-stm32 bootloader       │        │ rootfs-ext2.img (ext2)    │
+│ device tree (.dtb)            │        │  - busybox                │
+│ xipImage (kernel, XIP 執行)   │        │  - lvglsim (cellphone UI) │
+│ rootfs.romfs                  │        │  - doomdrm / doomdrm-single│
+│  ├─ init  (PID 1)             │        │  - doom1.wad               │
+│  ├─ /lib/libc.so, ld-musl-*   │        │  - ts.conf / pointercal    │
+│  └─ /usr/lib/libts*, libdrm*, │        │  - assets/photos/          │
+│      libevdev*                │        └──────────────────────────┘
+└─────────────────────────────┘                    ▲
+         │ kernel 開機後掛載 romfs 當根目錄            │ init.c 掛載到 /root
+         ▼                                            │
+   執行 /init (init/init.c) ──── mount("/dev/mmcblk0p1", "/root", "ext2") ──┘
+         │
+         ▼
+   execve("/root/bin/sh")  ── 進入互動 shell，可以手動執行 lvglsim / doomdrm
+```
+
+- **XIP（execute-in-place）**：SRAM 太小裝不下解壓後的 kernel，所以 kernel 直接在
+  flash 上原地執行，不解壓進 RAM。`patches/linux/` 裡有對應的 kernel 改動
+  （`0001-Modify-device-tree-to-use-romfs.patch`、
+  `0009-Change-back-to-romfs-as-an-initfs.patch` 等）。
+- **romfs（燒進 flash）**：只放開機必需的東西 —— `init` 這支極簡 C 程式（見
+  `init/init.c`）、動態連結需要的 `libc.so`/`ld-musl-arm.so.1`，以及 `libts`/
+  `libdrm`/`libevdev` 這幾個之後 app 會用到的共享函式庫。空間極度受限，所以刻意精簡。
+- **ext2 image（SD 卡）**：真正的應用程式（`lvglsim`、`doomdrm`）、資源檔、busybox
+  都放這裡，因為體積遠超 flash 容量。`init.c` 開機時會一直重試掛載
+  `/dev/mmcblk0p1`，掛上後 `execve` 到 `/root/bin/sh`（busybox 的 symlink）。
+- `init.c` 也順手 export 了 tslib 需要的環境變數
+  （`TSLIB_CALIBFILE`/`TSLIB_CONFFILE`/`TSLIB_TSDEVICE`…），所以任何要用觸控的
+  app（cellphone、doomdrm）都不用自己再設一次。
+
+## 工具鏈與設定檔分層
+
+`fetch.sh` 是唯一負責「組裝」buildroot 樹的地方：下載/解壓官方 buildroot tarball，
+然後：
+1. 套用 `patches/buildroot/*.patch`，並把 `patches/{linux,afboot-stm32,musl}/*.patch`
+   複製到 buildroot 會自動套用的位置
+2. 把頂層的 `buildroot.config` 複製成
+   `buildroot-2026.02/configs/stm32f429_disco_xip_defconfig`
+3. 把 `linux.config` 複製到 board 目錄（作為 kernel defconfig 片段）
+4. 把 `busybox-minimal.config` / `uClibc-ng.config` 複製進對應 package 目錄
+
+`make defconfig` 再用這份 `stm32f429_disco_xip_defconfig` 產生 buildroot 的
+`.config`；`make build` 才是真正跑 buildroot（下載/編譯 toolchain、kernel、
+busybox、各種 lib）。編出來的交叉編譯工具鏈固定在
+`buildroot-2026.02/output/host/bin/arm-linux-gcc`，`cellphone-build.sh` 和
+`doom-build.sh` 都直接假設這條路徑已經存在。
+
+`musl` 的 patch 特別多（`patches/musl/0007~0024`），因為這個 target 用的是
+**FDPIC 動態連結**（no-MMU 平台上做位置無關動態連結的機制），這部分是 musl 上游
+還不完整支援、需要大量修補的地方。
+
+## 顯示與圖形架構
+
+STM32F429 有 **LTDC**（LCD-TFT 顯示控制器，內建每層 256 色 CLUT）跟 **DMA2D /
+Chrom-ART Accelerator**（記憶體對記憶體的 bit-blit + pixel format conversion，
+STM32F427xx 也有）這兩顆圖形相關硬體週邊（詳見 `datasheet/DS_stm32f427vg.pdf`
+3.10、3.11 節）。這個專案透過 mainline Linux 的
+`drivers/gpu/drm/stm/ltdc.c` DRM/KMS 驅動來使用 LTDC：
+
+- 使用者空間（`cellphone`、`doomgeneric_drm.c`）都是透過 **libdrm**（`/dev/dri/card0`）
+  以 dumb buffer 的方式操作畫面，不是自己戳暫存器。
+- `doomgeneric_drm.c` 用 `DRM_FORMAT_C8`（8-bit 調色盤索引）建立 dumb buffer，
+  再透過 `drmModeCrtcSetGamma()` 把 DOOM 的調色盤寫進 LTDC 硬體 CLUT —— 索引轉
+  顏色完全在硬體 scan-out 時發生，CPU 端（`i_video.c` 的 `I_FinishUpdate`）只搬
+  raw byte，不做任何色彩換算（這是這個分支 `optimize-cellphone-performance`
+  做的其中一項效能優化）。
+- `cellphone/lv_port_linux/src/lib/dma2d_stm32.h` 則是給 LVGL 的
+  `src/drivers/display/st_ltdc`／`src/draw/dma2d` 後端用的 DMA2D 暫存器定義，
+  讓 LVGL 的畫面合成/填色可以丟給 DMA2D 硬體做，而不是純 CPU rasterize。
+
+## cellphone App 架構
+
+`cellphone/` 本身**不是**這個 repo 直接維護原始碼，而是每次「完整建置」時去
+clone 作者自己 fork 的 `lv_port_linux`（`cellphone` 分支）、再依序疊上 6 個
+patch：
+
+| Patch | 內容 |
+|---|---|
+| `0001-Enable-dynamic-linked-tslib.patch` | tslib 改成動態連結 |
+| `0002` (lvgl) | 相簿 (photo viewer) 效能優化：解碼進 RAM、縮圖快取、RGB565、關動畫 |
+| `0003` / `0004` (port / lvgl) | 桌面 (home) 圖示快取：每頁做成不透明 RGB565 快照 + 滑動切換、純色壁紙 |
+| `0005` | 鎖定畫面的 DMA2D 友善分段漸層、桌面滑動穩定 gate、tile fill 優化、`LV_MEM_SIZE` 1MB→768KB |
+| `0006` (lvgl) | DOOM App：用 `vfork` 啟動 `doomdrm`（交出 DRM master、釋放/重建畫面 buffer 讓 SDRAM 空間給 DOOM 用），並在桌面註冊「Doom」圖示 |
+
+計時／診斷用的程式不在這個系列裡，放在主 repo 的 `profiling` 分支
+（`cellphone/profiling/`，用 `profiling.sh apply|remove` 套用或移除）。
+
+實際的 App 畫面邏輯在
+`cellphone/lv_port_linux/lvgl/demos/cellphone/`（`lv_demo_cellphone_home.c`、
+`_lock.c`、`_photo.c`、`_dialer.c`、`_game.c`… 每個畫面一個檔案），平台整合層在
+`cellphone/lv_port_linux/src/`（`main.c`、`lib/driver_backends.c` 等，負責選
+DRM/SDL/fbdev 等後端）。
+
+## DOOM 架構
+
+`doomgeneric/doomgeneric/` 是 [doomgeneric](https://github.com/ozkl/doomgeneric)
+的移植，多了一個 `doomgeneric_drm.c` 後端（本專案自己寫的）：
+
+- 用原生 DRM/KMS（不是 fbdev）操作 `/dev/dri/cardN`，雙緩衝 dumb buffer + page
+  flip（vblank 同步、不撕裂、零拷貝）
+- 用 tslib 讀觸控，面板左側 200px 是遊戲畫面、右側 40px 是保留給按鈕的 strip
+  （目前只有「點擊 = 離開」）
+- 由 cellphone App 用 `vfork` 啟動（見上面 `0006` patch），啟動時會拿到 DRM
+  master 權限
+- `i_video.c` 是這個專案改過的 DOOM 影像輸出層：把 DOOM 原生 320×200 的畫面旋轉
+  90 度、塞進 240×320 直向面板，並透過 LTDC 硬體 CLUT 做調色盤轉換（見上面
+  「顯示與圖形架構」）
+
+`doomgeneric/doomgeneric/` 是一個**巢狀的 git repo**（有自己的 `.git`），但頂層
+repo 並沒有 `.gitmodules` 登記它 —— 效果類似 submodule（`git status` 會顯示
+`modified: doomgeneric (new commits)`），但沒有走正式的 submodule 流程。
+`doomgeneric/0001-doom-stm32f429-drm-nommu.patch` 是這些修改（no-MMU 版
+`Z_Init`、旋轉版 `i_video.c`、`doomgeneric_drm.c` 後端）相對原始 doomgeneric 的
+「可攜記錄」，方便在全新 clone 上重現，但**實際建置永遠是直接編譯
+`doomgeneric/doomgeneric/` 目前的原始碼**，不是重新套用這個 patch（跟 cellphone
+的 clone+patch 模式不同，細節見 `WorkFlow.md`）。
+
+## Patch 檔案的角色小結
+
+這個專案大量使用「上游原始碼 + 疊 patch」的模式，但兩個地方的疊法不一樣，容易混淆：
+
+- **buildroot / linux / musl / cellphone(lv_port_linux)**：每次完整建置都是
+  「重新取得乾淨上游 → 套用 patches/*.patch」，patch 檔案是唯一的 source of
+  truth，直接改已經 clone 出來的樹（`buildroot-2026.02/`、
+  `cellphone/lv_port_linux/`）不會在下次完整建置後留下來。
+- **doomgeneric**：原始碼本身（`doomgeneric/doomgeneric/`）就是 source of
+  truth，是一個持續修改的巢狀 git repo；那份 `.patch` 檔只是「歷史記錄/可攜版
+  本」，不是建置流程實際會用到的東西。
+
+詳細「改了什麼要跑什麼指令」請見 `WorkFlow.md`；patch 本身是怎麼產生、怎麼發上
+GitHub，請見 `Patches.md`。

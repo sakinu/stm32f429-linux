@@ -1,0 +1,185 @@
+# WorkFlow
+
+這份文件回答一個問題：**「我改了 X，接下來要跑什麼指令？」**
+架構背景、目錄結構請先看 `Architecture.md`；patch 的產生與發布流程請見 `Patches.md`；
+在板子上操作與除錯請見 `Board.md`。
+
+所有指令預設從 repo 根目錄執行。
+
+## 從零開始
+
+```sh
+make            # = fetch defconfig build doom rootfs-ext2，跟 CI (.github/workflows/build.yml) 完全一樣
+./check.sh      # 確認關鍵產出檔案都在（rootfs.romfs、xipImage、各種 .so、rootfs-ext2.img…）
+```
+
+第一次跑會花很久（buildroot 要編出整套交叉工具鏈 + kernel + busybox + libdrm 等）。
+
+## 改了什麼 → 該跑什麼
+
+### 1. `patches/{buildroot,linux,afboot-stm32,musl}/*.patch`、`buildroot.config`、
+   `linux.config`、`busybox-minimal.config`、`uClibc-ng.config`
+
+這些檔案是被 `fetch.sh` **複製/套用進** `buildroot-2026.02/` 這個已解壓的樹裡的。
+`fetch.sh` 對一個「已經存在的」buildroot 樹重跑，行為並不保證乾淨（patch 可能因
+為已經套用過而失敗/衝突）。最安全的做法是連同已解壓的樹一起重來：
+
+```sh
+rm -rf buildroot-2026.02
+make fetch defconfig build
+```
+
+只改了 `linux.config`（kernel defconfig）而不想整個重跑，可以改用互動式流程：
+
+```sh
+make linux-menuconfig   # 對 buildroot-2026.02 裡的 kernel tree 開 menuconfig
+make linux-rebuild       # 只重建 kernel（xipImage），不重跑整個 buildroot
+make initromfs            # kernel 换了通常要重新打包 romfs
+```
+
+> `uClibc-ng.config` 目前不影響實際建置結果（這個 target 走的是 musl，見
+> `Architecture.md` 的工具鏈說明），改它不需要特別動作，但檔案還是會被
+> `fetch.sh` 複製，習慣上跟其他設定檔一起處理。
+
+### 2. `init/init.c`（PID 1，開機掛 SD 卡那支程式)
+
+```sh
+make initromfs
+```
+
+會重新編譯 `init`、重建 `rootfs/` 目錄、重新打包成
+`buildroot-2026.02/output/images/rootfs.romfs`。這一步也是 `make build`
+（跑完 buildroot 主編譯後）自動會做的最後一步，單獨改 `init.c` 不需要重跑整個
+`make build`。
+
+改完 romfs 後如果要燒到板子上，記得跟著跑 `make flash`（見下面「燒錄」章節）。
+
+### 3. `cellphone/lv_port_linux/` 底下的原始碼（LVGL App 邏輯、`src/main.c`、
+   `src/lib/*` 平台整合層等）
+
+**看你改動要不要留到下次乾淨建置：**
+
+- **只是想快速測試這次改動、還在反覆調整**：
+  ```sh
+  make cellphone-rebuild
+  ```
+  直接對「目前這個工作目錄」原地 `cmake --build`，不會重新 clone、**不會**重套
+  patch。前提是至少完整建置過一次（`lv_port_linux/` 目錄跟 cmake cache 要存在）。
+
+- **改動已經定案，想確保下次乾淨建置（`make cellphone`）也會生效**：
+  必須把改動變成 patch，補進 `cellphone/000N-*.patch` 其中一個（或視情況新增一個
+  `0007-*.patch` 並在 `cellphone-build.sh` 的 `build_cellphone()` 裡加上對應
+  `patch -p1 < ../0007-xxx.patch` 那行）。因為：
+  ```sh
+  make cellphone
+  ```
+  的行為是 **wipe 掉整個 `cellphone/lv_port_linux/`、重新 clone 上游 `cellphone`
+  分支、依序重套 `0001`~`0006`**，任何只存在於工作目錄、沒進 patch 的修改都會
+  被丟掉。
+
+  產生 patch 的方式：在 `lv_port_linux/` 裡對照修改前後 `diff`（或用
+  `git diff` / `git format-patch`，如果那個目錄當下是 git 狀態），依照
+  patch 是套用在 repo 根目錄下（`patch -p1 <`，即 `cellphone/lv_port_linux/`
+  為 base）還是 `lvgl/` 子目錄下（`patch -p1 -d lvgl <`），選對應的路徑寫。
+
+之後任何一種都要跟著跑 `make rootfs-ext2`（見第 6 點）才會把新的 `lvglsim`
+打包進 SD 卡 image。
+
+### 4. `doomgeneric/doomgeneric/` 底下的原始碼（例如這次改的 `i_video.c`、
+   `doomgeneric_drm.c`）
+
+```sh
+make doom-rebuild
+```
+
+`doomgeneric` 不是 clone+patch 模式（跟 cellphone 不一樣），原始碼本身就是持續
+修改的巢狀 git repo，所以**直接改檔案、跑 `doom-rebuild` 就會生效**，不需要動
+`doomgeneric/0001-doom-stm32f429-drm-nommu.patch`（那份 patch 只是給全新 clone
+用的「可攜記錄」，建置流程不會用到它）。
+
+注意 `make doom`（不加 `-rebuild`）只有在 `cellphone/build/bin/doomdrm`
+**還不存在**時才會編译；如果它已經存在，`make doom` 什麼都不做，**不會**撿到你
+的原始碼修改 —— 這是這次工作階段一開始容易搞混的地方，改了 DOOM 原始碼後永遠
+要用 `doom-rebuild`。
+
+會編出兩個 binary：`doomdrm`（雙緩衝）跟 `doomdrm-single`（單緩衝，A/B 效能比較
+用，靠 `-DDOOM_FORCE_SINGLE` 編譯期切換）。
+
+> DOOM 的建置依賴 `cellphone/build`（tslib 的 include/lib），所以第一次跑
+> `doom-rebuild` 前至少要成功跑過一次 `make cellphone`。
+
+跟 cellphone 一樣，改完要跑 `make rootfs-ext2` 才會進 SD 卡 image。
+
+### 5. `datasheet/`、`Documentation/`、`README.md` 等純文件
+
+不影響任何建置產物，改完不用跑任何腳本。
+
+### 6. 任何最終要出現在 SD 卡（`rootfs-ext2.img`）裡的東西
+   （`lvglsim`、`doomdrm`/`doomdrm-single`、`doom1.wad`、`cellphone/ts.conf`、
+   `cellphone/pointercal`、`lv_demo_cellphone` 的 `assets/photos`…）
+
+```sh
+make rootfs-ext2
+```
+
+這步**只打包，不重新編譯**——它假設 `cellphone/build/bin/` 跟
+`doomgeneric` 的 binary 已經是你要的最新版本。所以改動 cellphone/doom 原始碼
+後，正確順序永遠是：
+
+```
+make cellphone-rebuild   # 或 make cellphone / make doom-rebuild，視改了什麼
+make rootfs-ext2
+```
+
+### 7. 想燒到實體 STM32F429-Discovery 板子上
+
+```sh
+make flash
+```
+
+透過 buildroot board 目錄下的 `flash.sh`，用 OpenOCD/SWD 把
+`bootloader + dtb + xipImage + rootfs.romfs` 組成一份 flat binary，寫進內部
+flash（`0x08000000` 起）。這只涵蓋**內部 flash 的內容**（見 `Architecture.md`
+的兩層 rootfs 說明）。
+
+SD 卡內容（`rootfs-ext2.img`）另外燒，寫進板子上 `init.c` 會掛載的那個分割區
+（`/dev/mmcblk0p1`）：
+
+```sh
+make sdcard SDCARD_DEV=/dev/sdX1
+```
+
+它會先重跑 `rootfs-ext2`，再要求重打一次裝置路徑確認。`SDCARD_DEV` 必須是**分割區**，
+沒有預設值，也會拒絕整顆磁碟與主機的系統碟。若 `rootfs-ext2/` 曾用 root 建過，一般使用者
+會刪不掉，改用 `sudo make sdcard …`。
+
+## 常用組合速查表
+
+| 改了什麼 | 跑什麼 |
+|---|---|
+| 全新環境 / 想重現 CI | `make` |
+| `patches/*`、`buildroot.config`、`linux.config` | `rm -rf buildroot-2026.02 && make fetch defconfig build` |
+| 只想改 kernel `.config` | `make linux-menuconfig && make linux-rebuild && make initromfs` |
+| `init/init.c` | `make initromfs` |
+| `cellphone/lv_port_linux/` 原始碼（快速迭代） | `make cellphone-rebuild && make rootfs-ext2` |
+| `cellphone/000N-*.patch`（要留到乾淨建置） | `make cellphone && make rootfs-ext2` |
+| `doomgeneric/doomgeneric/*.c`（例如 `i_video.c`） | `make doom-rebuild && make rootfs-ext2` |
+| 只想重新打包 SD 卡 image（binary 沒變） | `make rootfs-ext2` |
+| 燒錄內部 flash | `make flash` |
+| 重新打包並燒錄 SD 卡 | `make sdcard SDCARD_DEV=/dev/sdX1` |
+| 建置完想驗收 | `./check.sh` |
+
+## 常見誤區
+
+- **改了 DOOM 或 cellphone 原始碼，卻只跑 `make doom` / `make cellphone`
+  沒加 `-rebuild`，結果沒有效果**：`make doom` 有「已存在就跳過」的檢查；
+  `make cellphone`（不是 `cellphone-rebuild`）則相反——它會清掉工作目錄重新
+  clone+patch，如果你是直接改 `lv_port_linux/` 裡的檔案而不是改 patch，這樣做
+  反而會把你的修改洗掉。先確認你改的是「patch 檔」還是「工作目錄裡的原始碼」，
+  再對照上面表格選指令。
+- **改完 cellphone/doom 原始碼，忘記跑 `make rootfs-ext2`**：`cellphone-rebuild`
+  / `doom-rebuild` 只更新 `cellphone/build/bin/` 底下的 binary，SD 卡 image
+  （`rootfs-ext2.img`）不會自動重新打包。
+- **改了 `patches/linux/*.patch` 卻直接 `make build`**：`build` 不會重新套用
+  patch，它只是對已經解壓/套過 patch 的 `buildroot-2026.02/` 樹跑編譯。要先
+  `rm -rf buildroot-2026.02 && make fetch`。

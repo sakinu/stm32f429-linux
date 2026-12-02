@@ -3,6 +3,13 @@ buildroot-2026.02.tar.xz
 */build/*
 rootfs/*
 rootfs-ext2/*
+rootfs-ext2.stale/*
 rootfs-ext2.img
 cellphone/pointercal
+profiles/*
+tools/*
+meeting/*
+knowledge/*
 datasheet/*
+AGENTS.md
+.claude/
