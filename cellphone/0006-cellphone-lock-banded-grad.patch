@@ -1,5 +1,15 @@
+diff --git a/lv_conf.defaults b/lv_conf.defaults
+index 65a2177..eb0a457 100644
+--- a/lv_conf.defaults
++++ b/lv_conf.defaults
+@@ -115,4 +115,4 @@ LV_USE_STDLIB_SPRINTF LV_STDLIB_CLIB
+ 
+ LV_USE_ANIM_TIME 0
+ 
+-LV_MEM_SIZE (1024 * 1024U)
++LV_MEM_SIZE (768 * 1024U)
 diff --git a/lvgl/demos/cellphone/lv_demo_cellphone.c b/lvgl/demos/cellphone/lv_demo_cellphone.c
-index c62295894..68c00159d 100644
+index c622958..68c0015 100644
 --- a/lvgl/demos/cellphone/lv_demo_cellphone.c
 +++ b/lvgl/demos/cellphone/lv_demo_cellphone.c
 @@ -12,6 +12,7 @@
@@ -116,7 +126,7 @@ index c62295894..68c00159d 100644
  {
      lv_obj_t * obj = cellphone_obj_bare(parent);
 diff --git a/lvgl/demos/cellphone/lv_demo_cellphone_common.h b/lvgl/demos/cellphone/lv_demo_cellphone_common.h
-index 081681d50..57a1f65a9 100644
+index 081681d..57a1f65 100644
 --- a/lvgl/demos/cellphone/lv_demo_cellphone_common.h
 +++ b/lvgl/demos/cellphone/lv_demo_cellphone_common.h
 @@ -350,6 +350,17 @@ lv_obj_t * cellphone_obj_bar(lv_obj_t * parent, lv_color_t top, lv_color_t bot);
@@ -137,27 +147,11 @@ index 081681d50..57a1f65a9 100644
  /**
   * Create a standard section header strip used across list/detail screens.
   * `title_align` controls how the title sits inside the bar (typically
-diff --git a/lvgl/demos/cellphone/lv_demo_cellphone_lock.c b/lvgl/demos/cellphone/lv_demo_cellphone_lock.c
-index d64978733..9ecc5b5ac 100644
---- a/lvgl/demos/cellphone/lv_demo_cellphone_lock.c
-+++ b/lvgl/demos/cellphone/lv_demo_cellphone_lock.c
-@@ -41,8 +41,11 @@ lv_obj_t * cellphone_lock_create(lv_obj_t * parent)
- 
-     /* Dark gradient background -- hardcoded so the lock screen remains a
-      * high-contrast backdrop for the white clock/date text regardless of
--     * the active theme palette. */
--    cellphone_obj_paint_grad(parent, lv_color_hex(0x1a1a2e), lv_color_black());
-+     * the active theme palette. Banded so it draws as DMA2D solid-fill bands
-+     * (write-only) rather than a per-pixel SW gradient. (A full bitmap cache
-+     * was tried but is slower here: image copy = read+write, worse on this
-+     * SDRAM-bandwidth-bound bus.) */
-+    cellphone_obj_paint_grad_banded(parent, lv_color_hex(0x1a1a2e), lv_color_black());
- 
-     /* Clock label -- real system time */
-     char time_buf[8];
+diff --git a/lvgl/demos/cellphone/lv_demo_cellphone_home.c b/lvgl/demos/cellphone/lv_demo_cellphone_home.c
+index 53d530e..a4858a3 100644
 --- a/lvgl/demos/cellphone/lv_demo_cellphone_home.c
 +++ b/lvgl/demos/cellphone/lv_demo_cellphone_home.c
-@@ -168,6 +168,11 @@
+@@ -155,6 +155,11 @@ lv_obj_t * cellphone_home_create(lv_obj_t * parent)
  #endif
          lv_obj_set_style_pad_all(tile, 0, 0);
          lv_obj_set_style_border_width(tile, 0, 0);
@@ -169,7 +163,7 @@ index d64978733..9ecc5b5ac 100644
  
          lv_obj_set_grid_dsc_array(tile, col_dsc, row_dsc);
  
-@@ -614,14 +619,25 @@
+@@ -592,14 +597,25 @@ static void home_page_show_cache(uint32_t page, bool show_cache)
      if(!tile || !lv_obj_is_valid(tile)) return;
      if(show_cache && (!img || !lv_obj_is_valid(img))) return;
  
@@ -196,7 +190,7 @@ index d64978733..9ecc5b5ac 100644
  }
  
  /* Index of the page currently snapped into the viewport. */
-@@ -738,6 +754,23 @@
+@@ -716,6 +732,23 @@ static void home_reveal_timer_cb(lv_timer_t * t)
          lv_timer_reset(t);
          return;
      }
@@ -220,11 +214,21 @@ index d64978733..9ecc5b5ac 100644
      int32_t pg = home_active_page();
      home_page_show_cache((uint32_t)pg, false);
      s_live_page = pg;
---- a/lv_conf.defaults
-+++ b/lv_conf.defaults
-@@ -115,4 +115,4 @@
+diff --git a/lvgl/demos/cellphone/lv_demo_cellphone_lock.c b/lvgl/demos/cellphone/lv_demo_cellphone_lock.c
+index d649787..9ecc5b5 100644
+--- a/lvgl/demos/cellphone/lv_demo_cellphone_lock.c
++++ b/lvgl/demos/cellphone/lv_demo_cellphone_lock.c
+@@ -41,8 +41,11 @@ lv_obj_t * cellphone_lock_create(lv_obj_t * parent)
  
- LV_USE_ANIM_TIME 0
+     /* Dark gradient background -- hardcoded so the lock screen remains a
+      * high-contrast backdrop for the white clock/date text regardless of
+-     * the active theme palette. */
+-    cellphone_obj_paint_grad(parent, lv_color_hex(0x1a1a2e), lv_color_black());
++     * the active theme palette. Banded so it draws as DMA2D solid-fill bands
++     * (write-only) rather than a per-pixel SW gradient. (A full bitmap cache
++     * was tried but is slower here: image copy = read+write, worse on this
++     * SDRAM-bandwidth-bound bus.) */
++    cellphone_obj_paint_grad_banded(parent, lv_color_hex(0x1a1a2e), lv_color_black());
  
--LV_MEM_SIZE (1024 * 1024U)
-+LV_MEM_SIZE (768 * 1024U)
+     /* Clock label -- real system time */
+     char time_buf[8];

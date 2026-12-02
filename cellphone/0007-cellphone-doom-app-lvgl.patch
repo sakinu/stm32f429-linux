@@ -1,6 +1,6 @@
 diff --git a/demos/cellphone/doom_icon.inc b/demos/cellphone/doom_icon.inc
 new file mode 100644
-index 000000000..7dbf6f6aa
+index 0000000..7dbf6f6
 --- /dev/null
 +++ b/demos/cellphone/doom_icon.inc
 @@ -0,0 +1,83 @@
@@ -88,7 +88,7 @@ index 000000000..7dbf6f6aa
 +};
 +
 diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
-index 68c00159d..66d1c537c 100644
+index 68c0015..66d1c53 100644
 --- a/demos/cellphone/lv_demo_cellphone.c
 +++ b/demos/cellphone/lv_demo_cellphone.c
 @@ -14,6 +14,8 @@
@@ -185,7 +185,7 @@ index 68c00159d..66d1c537c 100644
  /** App registry -- order matches the home screen grid. */
  static const cellphone_app_entry_t s_apps[] = {
 diff --git a/include/lvgl/drivers/display/lv_linux_drm.h b/include/lvgl/drivers/display/lv_linux_drm.h
-index c55c2acd2..883c5c1ee 100644
+index c55c2ac..883c5c1 100644
 --- a/include/lvgl/drivers/display/lv_linux_drm.h
 +++ b/include/lvgl/drivers/display/lv_linux_drm.h
 @@ -54,6 +54,23 @@ typedef size_t (*lv_linux_drm_select_mode_cb_t)(lv_display_t * disp,
@@ -213,7 +213,7 @@ index c55c2acd2..883c5c1ee 100644
   * @brief Configure the DRM device file and connector for a display
   *
 diff --git a/src/drivers/display/drm/lv_linux_drm.c b/src/drivers/display/drm/lv_linux_drm.c
-index 3d9878205..4d871d4af 100644
+index 0714cc3..cf2d3e7 100644
 --- a/src/drivers/display/drm/lv_linux_drm.c
 +++ b/src/drivers/display/drm/lv_linux_drm.c
 @@ -75,6 +75,7 @@ typedef struct {
@@ -224,7 +224,7 @@ index 3d9878205..4d871d4af 100644
  #if LV_USE_LINUX_DRM_GBM_BUFFERS
      struct gbm_device * gbm_device;
  #endif
-@@ -229,6 +230,8 @@ lv_result_t lv_linux_drm_set_file(lv_display_t * disp, const char * file, int64_
+@@ -222,6 +223,8 @@ lv_result_t lv_linux_drm_set_file(lv_display_t * disp, const char * file, int64_
  
      LV_LOG_INFO("DRM subsystem and buffer mapped successfully");
  
@@ -233,7 +233,7 @@ index 3d9878205..4d871d4af 100644
      int32_t width = drm_dev->mmWidth;
  
      size_t buf_size = LV_MIN(drm_dev->drm_bufs[1].size, drm_dev->drm_bufs[0].size);
-@@ -260,6 +263,77 @@ void lv_linux_drm_set_mode_cb(lv_display_t * disp, lv_linux_drm_select_mode_cb_t
+@@ -253,6 +256,77 @@ void lv_linux_drm_set_mode_cb(lv_display_t * disp, lv_linux_drm_select_mode_cb_t
      LV_UNUSED(callback);
      LV_LOG_WARN("DRM without EGL support doesn't currently support setting a mode selection callback");
  }
@@ -311,7 +311,7 @@ index 3d9878205..4d871d4af 100644
  /**********************
   *   STATIC FUNCTIONS
   **********************/
-@@ -447,7 +521,6 @@ static int drm_add_conn_property(drm_dev_t * drm_dev, const char * name, uint64_
+@@ -440,7 +514,6 @@ static int drm_add_conn_property(drm_dev_t * drm_dev, const char * name, uint64_
  static int drm_dmabuf_set_plane(drm_dev_t * drm_dev, drm_buffer_t * buf)
  {
      int ret;
@@ -319,7 +319,7 @@ index 3d9878205..4d871d4af 100644
      uint32_t flags = DRM_MODE_PAGE_FLIP_EVENT | DRM_MODE_ATOMIC_NONBLOCK;
  
  #if LV_USE_LINUX_DRM_GBM_BUFFERS
-@@ -463,8 +536,9 @@ static int drm_dmabuf_set_plane(drm_dev_t * drm_dev, drm_buffer_t * buf)
+@@ -456,8 +529,9 @@ static int drm_dmabuf_set_plane(drm_dev_t * drm_dev, drm_buffer_t * buf)
  
      drm_dev->req = drmModeAtomicAlloc();
  
@@ -331,7 +331,7 @@ index 3d9878205..4d871d4af 100644
          drm_add_conn_property(drm_dev, "CRTC_ID", drm_dev->crtc_id);
  
          drm_add_crtc_property(drm_dev, "MODE_ID", drm_dev->blob_id);
-@@ -472,7 +546,7 @@ static int drm_dmabuf_set_plane(drm_dev_t * drm_dev, drm_buffer_t * buf)
+@@ -465,7 +539,7 @@ static int drm_dmabuf_set_plane(drm_dev_t * drm_dev, drm_buffer_t * buf)
  
          flags |= DRM_MODE_ATOMIC_ALLOW_MODESET;
  
