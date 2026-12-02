@@ -55,18 +55,18 @@ build_cellphone() {
     rm -f cross_compile.cmake
     patch -p1 < ../0001-Enable-dynamic-linked-tslib.patch
     # Cellphone photo-viewer optimizations (decode-to-RAM, thumb cache, RGB565, anims off)
-    patch -p1 -d lvgl < ../0003-cellphone-photo-opt-lvgl.patch
+    patch -p1 -d lvgl < ../0002-cellphone-photo-opt-lvgl.patch
     # Cellphone home-screen icon cache (per-page opaque RGB565 snapshot + scroll-swap)
     # and flat-wallpaper switch
-    patch -p1 < ../0004-cellphone-home-cache-port.patch
-    patch -p1 -d lvgl < ../0005-cellphone-home-cache-lvgl.patch
+    patch -p1 < ../0003-cellphone-home-cache-port.patch
+    patch -p1 -d lvgl < ../0004-cellphone-home-cache-lvgl.patch
     # Lock-screen DMA2D-friendly banded vertical gradient, home scroll-settle gate,
     # tile fill optimization (lvgl) + LV_MEM_SIZE 1MB->768KB (port). Combined patch
     # applies from the lv_port_linux root (lvgl/ paths + lv_conf.defaults).
-    patch -p1 < ../0006-cellphone-lock-banded-grad.patch
+    patch -p1 < ../0005-cellphone-lock-banded-grad.patch
     # DOOM app: launch doomdrm via vfork (DRM master handoff + free/rebuild the
     # display buffers so DOOM gets the SDRAM); registers the "Doom" home icon.
-    patch -p1 -d lvgl < ../0007-cellphone-doom-app-lvgl.patch
+    patch -p1 -d lvgl < ../0006-cellphone-doom-app-lvgl.patch
     cmake -B build -DCMAKE_TOOLCHAIN_FILE="$BASE_DIR/cross_compile.cmake"
     cmake --build build -j$(nproc)
     cd $BASE_DIR
