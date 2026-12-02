@@ -88,7 +88,7 @@ index 0000000..7dbf6f6
 +};
 +
 diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
-index 68c0015..66d1c53 100644
+index 68c0015..0072d6d 100644
 --- a/demos/cellphone/lv_demo_cellphone.c
 +++ b/demos/cellphone/lv_demo_cellphone.c
 @@ -14,6 +14,8 @@
@@ -100,7 +100,7 @@ index 68c0015..66d1c53 100644
  #include "lv_demo_cellphone_anim.h"
  #include "lv_demo_cellphone_home.h"
  #include "lv_demo_cellphone_statusbar.h"
-@@ -335,6 +337,73 @@ static bool s_pressed_style_inited;
+@@ -335,6 +337,75 @@ static bool s_pressed_style_inited;
   * Dark themes without per-theme palette flips. Apps either map to a
   * bundled FA5 glyph (icon_text) or to a procedural drawer (glyph_draw)
   * -- never to a text monogram. */
@@ -122,7 +122,9 @@ index 68c0015..66d1c53 100644
 +    lv_linux_drm_release_buffers(disp);      /* free 2x256KB of SDRAM for DOOM */
 +    pid_t pid = vfork();
 +    if(pid == 0) {
-+        execl("/root/doomdrm-single", "doomdrm-single", "-iwad", "/root/doom1.wad", (char *)NULL);
++        /* -nogui: I_Error must not try a zenity popup -- system() crashes on
++         * FDPIC (musl __clone jumps to the function descriptor) */
++        execl("/root/doomdrm-single", "doomdrm-single", "-iwad", "/root/doom1.wad", "-nogui", (char *)NULL);
 +        _exit(127);                          /* exec failed */
 +    }
 +    if(pid > 0) {
@@ -174,7 +176,7 @@ index 68c0015..66d1c53 100644
  #define CELLPHONE_APP_LIST(X) \
      X("Phone",      LV_SYMBOL_CALL,     NULL,                       0x22C55E, cellphone_dialer_create) \
      X("Contacts",   LV_SYMBOL_LIST,     NULL,                       0x3B82F6, cellphone_contacts_create) \
-@@ -347,7 +416,8 @@ static bool s_pressed_style_inited;
+@@ -347,7 +418,8 @@ static bool s_pressed_style_inited;
      X("Call Log",   LV_SYMBOL_REFRESH,  NULL,                       0x8B5CF6, cellphone_calllog_create) \
      X("Snake",      NULL,               cellphone_glyph_snake,      0x14B8A6, cellphone_snake_create) \
      X("Pong",       NULL,               cellphone_glyph_pong,       0x6366F1, cellphone_pong_create) \
