@@ -1,5 +1,5 @@
 diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
-index 0072d6d8e..7d1254fe9 100644
+index 0072d6d8e..eab818e9b 100644
 --- a/demos/cellphone/lv_demo_cellphone.c
 +++ b/demos/cellphone/lv_demo_cellphone.c
 @@ -12,6 +12,7 @@
@@ -91,7 +91,7 @@ index 0072d6d8e..7d1254fe9 100644
  }
  
  void lv_demo_cellphone_rebuild(void)
-@@ -617,56 +601,16 @@ void lv_demo_cellphone_rebuild(void)
+@@ -617,56 +601,25 @@ void lv_demo_cellphone_rebuild(void)
  
  void lv_demo_cellphone_refresh_theme(void)
  {
@@ -126,9 +126,17 @@ index 0072d6d8e..7d1254fe9 100644
  
 +    /* Every themed color and font lives in a shared style, so the open screens
 +     * stay as they are. lv_theme_default_init() reports the style change, once,
-+     * for the shared styles too. */
++     * for the shared styles too.
++     * Every invalidation walks the whole tree looking for blurred widgets, and
++     * the report invalidates each object several times. The full screen is
++     * redrawn anyway, so invalidate it once, after the layout has settled. */
++    lv_display_t * disp = lv_obj_get_display(s_root);
++    lv_display_enable_invalidation(disp, false);
      demo_default_theme_sync();
--
++    lv_obj_update_layout(s_root);
++    lv_display_enable_invalidation(disp, true);
++    lv_obj_invalidate(lv_obj_get_screen(s_root));
+ 
 -    if(s_root && lv_obj_is_valid(s_root)) {
 -#if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
 -        cellphone_skin_reset();
@@ -155,7 +163,7 @@ index 0072d6d8e..7d1254fe9 100644
  }
  
  const cellphone_app_entry_t * cellphone_app_registry(uint32_t * count)
-@@ -825,8 +769,8 @@ lv_obj_t * cellphone_section_header(lv_obj_t * parent, const char * title,
+@@ -825,8 +778,8 @@ lv_obj_t * cellphone_section_header(lv_obj_t * parent, const char * title,
                                      lv_align_t title_align,
                                      const char * trailing_text)
  {
@@ -166,7 +174,7 @@ index 0072d6d8e..7d1254fe9 100644
      lv_obj_set_size(header, CELLPHONE_CONTENT_W, CELLPHONE_SECTION_HDR_H);
      lv_obj_clear_flag(header, LV_OBJ_FLAG_SCROLLABLE);
  
-@@ -835,13 +779,13 @@ lv_obj_t * cellphone_section_header(lv_obj_t * parent, const char * title,
+@@ -835,13 +788,13 @@ lv_obj_t * cellphone_section_header(lv_obj_t * parent, const char * title,
      int32_t x_ofs = (title_align == LV_ALIGN_LEFT_MID)  ?  8
                      : (title_align == LV_ALIGN_RIGHT_MID) ? -8
                      : 0;
@@ -184,7 +192,7 @@ index 0072d6d8e..7d1254fe9 100644
          lv_obj_align(trailing, LV_ALIGN_RIGHT_MID, -8, 0);
      }
  
-@@ -873,18 +817,14 @@ void cellphone_screen_push(cellphone_screen_create_fn fn)
+@@ -873,18 +826,14 @@ void cellphone_screen_push(cellphone_screen_create_fn fn)
      /* Create a new page within the demo root so the demo can run embedded.
       * Strip all default theme styles (padding, border, radius) so the page
       * fills s_stack_host edge-to-edge without clipping its children. */
@@ -206,7 +214,7 @@ index 0072d6d8e..7d1254fe9 100644
  
      /*
       * Content area: sits between status bar and nav bar.
-@@ -1061,18 +1001,8 @@ void cellphone_chrome_set_visible(bool visible)
+@@ -1061,18 +1010,8 @@ void cellphone_chrome_set_visible(bool visible)
   */
  static void create_demo(lv_obj_t * parent,
                          const cellphone_screen_create_fn * initial_stack,
@@ -225,7 +233,7 @@ index 0072d6d8e..7d1254fe9 100644
  #if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
      const cellphone_skin_t * skin = cellphone_skin_active();
      bool use_skin = parent_is_active_screen(parent);
-@@ -1082,7 +1012,8 @@ static void create_demo(lv_obj_t * parent,
+@@ -1082,7 +1021,8 @@ static void create_demo(lv_obj_t * parent,
      }
  #endif
  
@@ -235,7 +243,7 @@ index 0072d6d8e..7d1254fe9 100644
  #if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
      if(use_skin) {
          lv_obj_set_size(s_root, skin->frame_w, skin->frame_h);
-@@ -1093,7 +1024,7 @@ static void create_demo(lv_obj_t * parent,
+@@ -1093,7 +1033,7 @@ static void create_demo(lv_obj_t * parent,
  #else
      lv_obj_set_size(s_root, lv_pct(100), lv_pct(100));
  #endif
@@ -244,7 +252,7 @@ index 0072d6d8e..7d1254fe9 100644
  
      /*
       * Determine where demo content lives. In skin mode, the skin layer
-@@ -1115,7 +1046,7 @@ static void create_demo(lv_obj_t * parent,
+@@ -1115,7 +1055,7 @@ static void create_demo(lv_obj_t * parent,
      apply_pressed_feedback_recursive(s_overlay_host);
      lv_obj_move_foreground(s_overlay_host);
  
@@ -253,7 +261,7 @@ index 0072d6d8e..7d1254fe9 100644
  
      /* Idle timer: auto-lock after 30s of inactivity */
      if(s_idle_timer) lv_timer_delete(s_idle_timer);
-@@ -1140,7 +1071,6 @@ static void create_hosts(lv_obj_t * host_parent)
+@@ -1140,7 +1080,6 @@ static void create_hosts(lv_obj_t * host_parent)
  }
  
  static void create_stack_sequence(const cellphone_screen_create_fn * fns,
@@ -261,7 +269,7 @@ index 0072d6d8e..7d1254fe9 100644
                                    uint32_t depth)
  {
      if(!fns || depth == 0) return;
-@@ -1148,95 +1078,11 @@ static void create_stack_sequence(const cellphone_screen_create_fn * fns,
+@@ -1148,95 +1087,11 @@ static void create_stack_sequence(const cellphone_screen_create_fn * fns,
      bool transitions_enabled = s_screen_transitions_enabled;
      cellphone_screen_set_transitions_enabled(false);
      for(uint32_t i = 0; i < depth; i++) {
@@ -358,7 +366,7 @@ index 0072d6d8e..7d1254fe9 100644
  static void screen_delete_timer_cb(lv_timer_t * timer)
  {
      lv_obj_t * obj = lv_timer_get_user_data(timer);
-@@ -1300,7 +1146,7 @@ static void apply_pressed_feedback_recursive(lv_obj_t * obj)
+@@ -1300,7 +1155,7 @@ static void apply_pressed_feedback_recursive(lv_obj_t * obj)
       * keypad flash on every tap. */
      if(lv_obj_has_flag(obj, LV_OBJ_FLAG_CLICKABLE) &&
         !lv_obj_has_class(obj, &lv_buttonmatrix_class)) {
