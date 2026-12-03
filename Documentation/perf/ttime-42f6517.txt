@@ -1,0 +1,12 @@
+== every app kept
+MemFree before 1956
+0 Dark tap window 1.31s changes at [2.32] polls/s 172 sample 29462946
+1 Olive tap window 1.31s changes at [2.31] polls/s 170 sample ffffffff
+2 Dark tap window 1.31s changes at [2.28] polls/s 179 sample 29462946
+3 Olive tap window 1.31s changes at [2.32] polls/s 174 sample ffffffff
+4 Dark tap window 1.31s changes at [2.31] polls/s 171 sample 29462946
+5 Olive tap window 1.31s changes at [2.29] polls/s 166 sample ffffffff
+6 Dark tap window 1.31s changes at [2.28] polls/s 171 sample 29462946
+7 Olive tap window 1.31s changes at [2.33] polls/s 181 sample ffffffff
+MemFree after 1956
+settle s: n=8 median 2.31 min 2.28 max 2.33
