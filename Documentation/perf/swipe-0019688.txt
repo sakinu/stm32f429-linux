@@ -1,0 +1,26 @@
+ 1 p1>p2 frames  11 span 2.29s  interval ms median 92 p90 260 max 260
+ 2 p2>p1 frames  14 span 1.26s  interval ms median 92 p90 184 max 245
+ 3 p1>p2 frames  11 span 0.89s  interval ms median 69 p90 260 max 260
+ 4 p2>p1 frames  15 span 1.27s  interval ms median 92 p90 184 max 245
+ 5 p1>p2 frames   9 span 0.86s  interval ms median 84 p90 260 max 260
+ 6 p2>p1 frames  13 span 1.22s  interval ms median 107 p90 183 max 230
+ 7 p1>p2 frames  10 span 0.92s  interval ms median 91 p90 276 max 276
+ 8 p2>p1 frames  14 span 1.25s  interval ms median 92 p90 183 max 245
+ 9 p1>p2 frames  11 span 0.93s  interval ms median 76 p90 260 max 260
+10 p2>p1 frames  13 span 1.22s  interval ms median 107 p90 183 max 245
+11 p1>p2 frames   9 span 0.87s  interval ms median 84 p90 276 max 276
+12 p2>p1 frames  15 span 1.90s  interval ms median 92 p90 184 max 245
+ALL n=131 interval ms: median 92 mean 98 p90 184 max 276  polls/s 1389
+ 1 p1>p2 frames  11 span 2.28s  interval ms median 91 p90 275 max 275
+ 2 p2>p1 frames  13 span 1.22s  interval ms median 107 p90 184 max 230
+ 3 p1>p2 frames  10 span 0.92s  interval ms median 92 p90 261 max 261
+ 4 p2>p1 frames  13 span 1.22s  interval ms median 107 p90 184 max 229
+ 5 p1>p2 frames  11 span 0.89s  interval ms median 54 p90 261 max 261
+ 6 p2>p1 frames  13 span 1.22s  interval ms median 107 p90 184 max 245
+ 7 p1>p2 frames  11 span 2.08s  interval ms median 91 p90 276 max 276
+ 8 p2>p1 frames  13 span 1.24s  interval ms median 107 p90 184 max 244
+ 9 p1>p2 frames  11 span 0.93s  interval ms median 84 p90 261 max 261
+10 p2>p1 frames  13 span 1.22s  interval ms median 107 p90 184 max 245
+11 p1>p2 frames  11 span 0.87s  interval ms median 61 p90 260 max 260
+12 p2>p1 frames  14 span 1.22s  interval ms median 92 p90 184 max 230
+ALL n=130 interval ms: median 92 mean 98 p90 184 max 276  polls/s 1351

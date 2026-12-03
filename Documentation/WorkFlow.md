@@ -3,6 +3,7 @@
 這份文件回答一個問題：**「我改了 X，接下來要跑什麼指令？」**
 架構背景、目錄結構請先看 `Architecture.md`；patch 的產生與發布流程請見 `Patches.md`；
 在板子上操作與除錯請見 `Board.md`。
+各版本的效能紀錄請見 `Performance.md`。
 
 所有指令預設從 repo 根目錄執行。
 
