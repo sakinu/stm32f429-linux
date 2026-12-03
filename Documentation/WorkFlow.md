@@ -87,6 +87,18 @@ make initromfs
   `cellphone/cellphone-build.sh check` 可以單獨檢查。套用 `profiling` 的計時程式後目錄會有未提交
   改動，先 `profiling.sh remove` 再完整建置。
 
+  注意事項：
+  - **換了 patch（pull、切換主 repo 分支、手改 patch 檔）之後**，現有目錄和 patch 不一致，
+    `make cellphone` 也會停下來。確認目錄裡沒有自己的改動，再用 `FORCE=1`。此時不要跑
+    `make cellphone-patches`，它會用舊的 commit 覆蓋新的 patch。
+  - **在 `lv_port_linux/` 不要用 `git add -A` 或 `git commit -a`**，只加自己改的檔案。那裡的
+    `git status` 固定會顯示 `D cross_compile.cmake`（刻意刪除）和 `M lvgl`（submodule 停在
+    `cellphone-patches`），兩者都不能提交，否則會匯出到 patch。
+  - **committer 是 `cellphone-build`**，日期取 author date，這樣每次重建的 hash 才會相同；作者仍是
+    原作者。自己新提交的 commit 重建後 hash 會變，所以主 repo 的文件不要引用 lvgl 的 hash，
+    改引用主 repo 的 commit。既有 message 的 `Main-repo:` 那行就是主 repo 的 commit。
+  - **其他本機分支不會保留**：重新 clone 後只有 `cellphone-patches` 和上游的預設分支。
+
 之後任何一種都要跟著跑 `make rootfs-ext2`（見第 6 點）才會把新的 `lvglsim`
 打包進 SD 卡 image。
 
@@ -167,7 +179,8 @@ make sdcard SDCARD_DEV=/dev/sdX1
 | 只想改 kernel `.config` | `make linux-menuconfig && make linux-rebuild && make initromfs` |
 | `init/init.c` | `make initromfs` |
 | `cellphone/lv_port_linux/` 原始碼（快速迭代） | `make cellphone-rebuild && make rootfs-ext2` |
-| `cellphone/000N-*.patch`（要留到乾淨建置） | `make cellphone && make rootfs-ext2` |
+| `lv_port_linux/` 或 `lvgl/` 的改動要留下來 | 在該 repo `git commit -s`，再 `make cellphone-patches`，然後提交 `cellphone/*.patch` |
+| 拿到新的 `cellphone/000N-*.patch`（pull、切換分支） | `make cellphone FORCE=1 && make rootfs-ext2`（會丟棄 `lv_port_linux/` 的本機改動） |
 | `doomgeneric/doomgeneric/*.c`（例如 `i_video.c`） | `make doom-rebuild && make rootfs-ext2` |
 | 只想重新打包 SD 卡 image（binary 沒變） | `make rootfs-ext2` |
 | 燒錄內部 flash | `make flash` |
@@ -176,12 +189,9 @@ make sdcard SDCARD_DEV=/dev/sdX1
 
 ## 常見誤區
 
-- **改了 DOOM 或 cellphone 原始碼，卻只跑 `make doom` / `make cellphone`
-  沒加 `-rebuild`，結果沒有效果**：`make doom` 有「已存在就跳過」的檢查；
-  `make cellphone`（不是 `cellphone-rebuild`）則相反——它會清掉工作目錄重新
-  clone+patch，如果你是直接改 `lv_port_linux/` 裡的檔案而不是改 patch，這樣做
-  反而會把你的修改洗掉。先確認你改的是「patch 檔」還是「工作目錄裡的原始碼」，
-  再對照上面表格選指令。
+- **改了 DOOM 或 cellphone 原始碼，卻沒加 `-rebuild`**：`make doom` 有「已存在就跳過」的檢查，
+  所以沒有效果。`make cellphone` 則會重新 clone 並套 patch；有未匯出的改動時它會停下來，這時
+  不要直接加 `FORCE=1`，那會洗掉改動。只是要測試就用 `make cellphone-rebuild`。
 - **改完 cellphone/doom 原始碼，忘記跑 `make rootfs-ext2`**：`cellphone-rebuild`
   / `doom-rebuild` 只更新 `cellphone/build/bin/` 底下的 binary，SD 卡 image
   （`rootfs-ext2.img`）不會自動重新打包。
