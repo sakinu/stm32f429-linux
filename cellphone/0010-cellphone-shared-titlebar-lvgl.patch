@@ -1,0 +1,619 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Fri, 4 Dec 2026 01:14:45 +0800
+Subject: [PATCH] feat(cellphone): share one title bar and the separator lines
+
+- problem: Contacts, New Contact, chats and the games each built their own title
+  bar, and four widgets repeated the same separator border settings
+- one title bar in the persistent overlay; a screen registers its title, right
+  side text or button, and tap callback with cellphone_titlebar_set(), and the
+  screen stack shows what the top screen registered
+- screens without a title bar register nothing; Photos, Music and Settings keep
+  their own titles, which look different
+- separators are two shared styles, top and bottom edge
+- host: all 222 screenshots identical; heap with every app kept is 2.7 KB
+  smaller, with no app opened 1.5 KB larger
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ demos/cellphone/README.md                    |   6 +-
+ demos/cellphone/lv_demo_cellphone.c          |  32 +-----
+ demos/cellphone/lv_demo_cellphone_calllog.c  |   5 +-
+ demos/cellphone/lv_demo_cellphone_common.h   |  10 --
+ demos/cellphone/lv_demo_cellphone_contacts.c |  33 +++---
+ demos/cellphone/lv_demo_cellphone_game.c     |  23 +++--
+ demos/cellphone/lv_demo_cellphone_sms.c      |  15 +--
+ demos/cellphone/lv_demo_cellphone_softkbd.c  |   5 +-
+ demos/cellphone/lv_demo_cellphone_style.c    |  15 +++
+ demos/cellphone/lv_demo_cellphone_style.h    |   3 +
+ demos/cellphone/lv_demo_cellphone_titlebar.c | 102 +++++++++++++++++++
+ demos/cellphone/lv_demo_cellphone_titlebar.h |  44 ++++++++
+ 12 files changed, 210 insertions(+), 83 deletions(-)
+ create mode 100644 demos/cellphone/lv_demo_cellphone_titlebar.c
+ create mode 100644 demos/cellphone/lv_demo_cellphone_titlebar.h
+
+diff --git a/demos/cellphone/README.md b/demos/cellphone/README.md
+index da7b421d1f768ab17f6a217127a9c0b0cf4b9c7e..30fc1c21e20d1b25e87218ba154eb896dc792ff4 100644
+--- a/demos/cellphone/README.md
++++ b/demos/cellphone/README.md
+@@ -101,6 +101,7 @@ lv_demo_cellphone.c        Entry point, screen stack, app registry, font init, t
+ lv_demo_cellphone_common.h Geometry, colors, fonts, shared types, obj-recipe helpers
+ lv_demo_cellphone_statusbar.c/h  Persistent top bar (real-time clock)
+ lv_demo_cellphone_navbar.c/h     Persistent bottom bar (Back / Home)
++lv_demo_cellphone_titlebar.c/h   Shared title bar below the status bar
+ lv_demo_cellphone_data.c/h       Static datasets (contacts, SMS, call log, tracks)
+ lv_demo_cellphone_anim.c/h       Shared animation primitives (pickup/drop scale + one-shot
+                                  lv_anim_run helper + per-property setter callbacks)
+@@ -113,8 +114,9 @@ helpers used across every screen so the same boilerplate doesn't get
+ re-written: `cellphone_obj_bare` (lv_obj + remove_style_all),
+ `cellphone_obj_fill` (bare + bg color), `cellphone_obj_bar` (bare + 2-stop
+ gradient), `cellphone_obj_transparent` (bare + transparent + no border +
+-non-scrollable; used wherever a hit-test surface needs no painting),
+-`cellphone_section_header`, and `cellphone_label`.
++non-scrollable; used wherever a hit-test surface needs no painting), and
++`cellphone_label`. The title bar is shared: a screen calls
++`cellphone_titlebar_set` instead of creating its own.
+ 
+ ### Screen stack
+ 
+diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
+index 18113ef8e4c248656c72cf36c374c707900d4516..f2b7b7a7cb60ded72557d48b7bbb0fb9d8184a1a 100644
+--- a/demos/cellphone/lv_demo_cellphone.c
++++ b/demos/cellphone/lv_demo_cellphone.c
+@@ -22,6 +22,7 @@
+ #include "lv_demo_cellphone_home.h"
+ #include "lv_demo_cellphone_statusbar.h"
+ #include "lv_demo_cellphone_navbar.h"
++#include "lv_demo_cellphone_titlebar.h"
+ #include "lv_demo_cellphone_lock.h"
+ #if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
+     #include "lv_demo_cellphone_skin.h"
+@@ -800,33 +801,6 @@ lv_obj_t * cellphone_obj_bar(lv_obj_t * parent, lv_color_t top, lv_color_t bot)
+     return obj;
+ }
+ 
+-lv_obj_t * cellphone_section_header(lv_obj_t * parent, const char * title,
+-                                    lv_align_t title_align,
+-                                    const char * trailing_text)
+-{
+-    lv_obj_t * header = cellphone_obj_bare(parent);
+-    cellphone_obj_set_bg(header, CELLPHONE_BG_NAVBAR);
+-    lv_obj_set_size(header, CELLPHONE_CONTENT_W, CELLPHONE_SECTION_HDR_H);
+-    lv_obj_clear_flag(header, LV_OBJ_FLAG_SCROLLABLE);
+-
+-    /* Inset the title only when it sits against an edge so centered titles
+-     * don't pick up a stray 8 px offset. */
+-    int32_t x_ofs = (title_align == LV_ALIGN_LEFT_MID)  ?  8
+-                    : (title_align == LV_ALIGN_RIGHT_MID) ? -8
+-                    : 0;
+-    lv_obj_t * title_lbl = cellphone_label_themed(header, title,
+-                                                  CELLPHONE_FONT_ROLE_SM, CELLPHONE_FG_TEXT);
+-    lv_obj_align(title_lbl, title_align, x_ofs, 0);
+-
+-    if(trailing_text && trailing_text[0] != '\0') {
+-        lv_obj_t * trailing = cellphone_label_themed(header, trailing_text,
+-                                                     CELLPHONE_FONT_ROLE_HEADING, CELLPHONE_FG_TEXT);
+-        lv_obj_align(trailing, LV_ALIGN_RIGHT_MID, -8, 0);
+-    }
+-
+-    return header;
+-}
+-
+ lv_obj_t * cellphone_label(lv_obj_t * parent, const char * text,
+                            const lv_font_t * font, lv_color_t color)
+ {
+@@ -899,6 +873,7 @@ void cellphone_screen_push(cellphone_screen_create_fn fn)
+     }
+ 
+     cellphone_navbar_refresh();
++    cellphone_titlebar_refresh();
+ 
+     if(prev_scr && s_screen_transitions_enabled) {
+         int32_t width = lv_obj_get_width(s_stack_host);
+@@ -941,6 +916,7 @@ void cellphone_screen_pop(void)
+     }
+ 
+     cellphone_navbar_refresh();
++    cellphone_titlebar_refresh();
+ 
+     if(s_screen_transitions_enabled) {
+         lv_obj_set_x(prev_scr, -width);
+@@ -994,6 +970,7 @@ void cellphone_screen_home(void)
+     lv_obj_send_event(s_stack[0].screen, (lv_event_code_t)cellphone_screen_event_shown(), NULL);
+ 
+     cellphone_navbar_refresh();
++    cellphone_titlebar_refresh();
+ }
+ 
+ void cellphone_screen_set_transitions_enabled(bool enabled)
+@@ -1087,6 +1064,7 @@ static void create_demo(lv_obj_t * parent,
+     /* Create persistent overlays inside the demo root first */
+     cellphone_statusbar_create(s_overlay_host);
+     cellphone_navbar_create(s_overlay_host);
++    cellphone_titlebar_create(s_overlay_host);
+     apply_pressed_feedback_recursive(s_overlay_host);
+     lv_obj_move_foreground(s_overlay_host);
+ 
+diff --git a/demos/cellphone/lv_demo_cellphone_calllog.c b/demos/cellphone/lv_demo_cellphone_calllog.c
+index a5925a939792e522afb92cd0830d38fc719b097e..d247c79134bcfaf965531dc38538f98470bddf27 100644
+--- a/demos/cellphone/lv_demo_cellphone_calllog.c
++++ b/demos/cellphone/lv_demo_cellphone_calllog.c
+@@ -17,7 +17,6 @@
+ #define ICON_COL_W      20
+ #define PAD_ROW         2
+ #define PAD_INNER       4
+-#define BORDER_W        1
+ 
+ /**********************
+  *  STATIC PROTOTYPES
+@@ -60,9 +59,7 @@ static lv_obj_t * row_create(lv_obj_t * parent, const cellphone_calllog_entry_t
+ {
+     lv_obj_t * row = cellphone_obj_bare(parent);
+     cellphone_obj_set_bg(row, CELLPHONE_BG_CARD);
+-    cellphone_obj_add_border(row, CELLPHONE_BORDER_LINE, 0);
+-    lv_obj_set_style_border_width(row, BORDER_W, 0);
+-    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
++    cellphone_obj_add_separator(row, LV_BORDER_SIDE_BOTTOM);
+     lv_obj_set_size(row, lv_pct(100), CELLPHONE_LIST_ROW_H);
+     lv_obj_set_style_pad_left(row, 6, 0);
+     lv_obj_set_style_pad_right(row, 6, 0);
+diff --git a/demos/cellphone/lv_demo_cellphone_common.h b/demos/cellphone/lv_demo_cellphone_common.h
+index 8fbe1bed55c337e909989d3428f8f28f2be06cb1..32826174875999bcb94b30f60eececeb4b553726 100644
+--- a/demos/cellphone/lv_demo_cellphone_common.h
++++ b/demos/cellphone/lv_demo_cellphone_common.h
+@@ -379,16 +379,6 @@ void cellphone_obj_paint_grad(lv_obj_t * obj, lv_color_t top, lv_color_t bot);
+  */
+ void cellphone_obj_paint_grad_banded(lv_obj_t * obj, lv_color_t top, lv_color_t bot);
+ 
+-/**
+- * Create a standard section header strip used across list/detail screens.
+- * `title_align` controls how the title sits inside the bar (typically
+- * LV_ALIGN_LEFT_MID or LV_ALIGN_CENTER). When `trailing_text` is non-NULL
+- * and non-empty, a trailing label is added on the right.
+- */
+-lv_obj_t * cellphone_section_header(lv_obj_t * parent, const char * title,
+-                                    lv_align_t title_align,
+-                                    const char * trailing_text);
+-
+ /**
+  * Create a label, set its text, and apply the given font + color.
+  * Pass `NULL` for `text` to leave the label empty (filled in later by
+diff --git a/demos/cellphone/lv_demo_cellphone_contacts.c b/demos/cellphone/lv_demo_cellphone_contacts.c
+index d71ebd388edafbd2878d890d1ee338d5b61ed12f..cd69d9ba71734d6ca8a03e64caf00a83ee58a3b4 100644
+--- a/demos/cellphone/lv_demo_cellphone_contacts.c
++++ b/demos/cellphone/lv_demo_cellphone_contacts.c
+@@ -9,6 +9,7 @@
+ #include "lv_demo_cellphone_sms.h"
+ #include "lv_demo_cellphone_softkbd.h"
+ #include "lv_demo_cellphone_style.h"
++#include "lv_demo_cellphone_titlebar.h"
+ 
+ #if LV_USE_DEMO_CELLPHONE
+ 
+@@ -55,6 +56,15 @@ static void add_layout_reflow(bool animated);
+ static void add_kb_hidden_cb(void);
+ static bool add_focus_advance(uint32_t from_idx, bool manage_keyboard);
+ 
++static const cellphone_titlebar_t s_list_titlebar = {
++    .title = "All Contacts", .title_align = LV_ALIGN_LEFT_MID,
++    .trailing = "+", .trailing_cb = add_btn_cb
++};
++static const cellphone_titlebar_t s_add_titlebar = {
++    .title = "New Contact", .title_align = LV_ALIGN_LEFT_MID,
++    .clicked_cb = add_background_cb
++};
++
+ /**********************
+  *   GLOBAL FUNCTIONS
+  **********************/
+@@ -70,18 +80,7 @@ lv_obj_t * cellphone_contacts_create(lv_obj_t * parent)
+     s_add_error_label = NULL;
+     lv_memzero(s_add_fields, sizeof(s_add_fields));
+ 
+-    lv_obj_t * header = cellphone_section_header(parent, "All Contacts",
+-                                                 LV_ALIGN_LEFT_MID, "+");
+-    lv_obj_set_pos(header, 0, 0);
+-
+-    lv_obj_t * add_btn = lv_button_create(header);
+-    lv_obj_set_size(add_btn, 36, header_h - 2);
+-    lv_obj_align(add_btn, LV_ALIGN_RIGHT_MID, 0, 0);
+-    lv_obj_set_style_bg_opa(add_btn, LV_OPA_TRANSP, 0);
+-    lv_obj_set_style_border_width(add_btn, 0, 0);
+-    lv_obj_set_style_shadow_width(add_btn, 0, 0);
+-    lv_obj_set_style_pad_all(add_btn, 0, 0);
+-    lv_obj_add_event_cb(add_btn, add_btn_cb, LV_EVENT_CLICKED, NULL);
++    cellphone_titlebar_set(parent, &s_list_titlebar);
+ 
+     lv_obj_t * list = lv_list_create(parent);
+     s_contacts_list = list;
+@@ -209,10 +208,7 @@ static void add_btn_cb(lv_event_t * e)
+     lv_obj_add_event_cb(s_add_overlay, add_background_cb, LV_EVENT_CLICKED, NULL);
+     lv_obj_move_foreground(s_add_overlay);
+ 
+-    lv_obj_t * header = cellphone_section_header(s_add_overlay, "New Contact",
+-                                                 LV_ALIGN_LEFT_MID, NULL);
+-    lv_obj_set_pos(header, 0, 0);
+-    lv_obj_add_event_cb(header, add_background_cb, LV_EVENT_CLICKED, NULL);
++    cellphone_titlebar_set(s_contacts_parent, &s_add_titlebar);
+ 
+     s_add_form = cellphone_obj_bare(s_add_overlay);
+     cellphone_obj_set_bg(s_add_form, CELLPHONE_BG_WALLPAPER);
+@@ -237,9 +233,7 @@ static void add_btn_cb(lv_event_t * e)
+     lv_obj_set_pos(s_add_action_row, 0, CELLPHONE_CONTENT_H - CONTACTS_ACTION_H);
+     lv_obj_set_style_pad_all(s_add_action_row, 4, 0);
+     lv_obj_set_style_pad_column(s_add_action_row, 4, 0);
+-    cellphone_obj_add_border(s_add_action_row, CELLPHONE_BORDER_LINE, 0);
+-    lv_obj_set_style_border_width(s_add_action_row, 1, 0);
+-    lv_obj_set_style_border_side(s_add_action_row, LV_BORDER_SIDE_TOP, 0);
++    cellphone_obj_add_separator(s_add_action_row, LV_BORDER_SIDE_TOP);
+     cellphone_obj_set_bg(s_add_action_row, CELLPHONE_BG_BAR);
+     lv_obj_set_flex_flow(s_add_action_row, LV_FLEX_FLOW_ROW);
+ 
+@@ -368,6 +362,7 @@ static void add_overlay_close(void)
+ 
+     if(s_add_overlay && lv_obj_is_valid(s_add_overlay)) {
+         lv_obj_delete(s_add_overlay);
++        cellphone_titlebar_set(s_contacts_parent, &s_list_titlebar);
+     }
+ 
+     s_add_overlay = NULL;
+diff --git a/demos/cellphone/lv_demo_cellphone_game.c b/demos/cellphone/lv_demo_cellphone_game.c
+index 111c301a10672dbd5c44e3231b3aa5cf3bd44c4a..7497f03ee6e7d0dfbb1fed5c1f564650cb80709f 100644
+--- a/demos/cellphone/lv_demo_cellphone_game.c
++++ b/demos/cellphone/lv_demo_cellphone_game.c
+@@ -6,6 +6,7 @@
+ 
+ #include "lv_demo_cellphone_game.h"
+ #include "lv_demo_cellphone_style.h"
++#include "lv_demo_cellphone_titlebar.h"
+ 
+ #include <stdlib.h>
+ 
+@@ -98,8 +99,7 @@ typedef struct {
+ /**********************
+  *  STATIC PROTOTYPES
+  **********************/
+-static lv_obj_t * arcade_create(lv_obj_t * parent, arcade_kind_t kind,
+-                                const char * title);
++static lv_obj_t * arcade_create(lv_obj_t * parent, arcade_kind_t kind);
+ static void arcade_tick_cb(lv_timer_t * timer);
+ static void arcade_delete_cb(lv_event_t * e);
+ static void arcade_visibility_cb(lv_event_t * e);
+@@ -158,6 +158,12 @@ static const uint16_t s_tetris_pieces[7][4] = {
+     {0x0E20, 0x44C0, 0x8E00, 0xC880},
+ };
+ 
++static const cellphone_titlebar_t s_titlebars[ARCADE_KIND_COUNT] = {
++    [ARCADE_SNAKE]  = { .title = "Snake",  .title_align = LV_ALIGN_CENTER, .trailing = "AI" },
++    [ARCADE_PONG]   = { .title = "Pong",   .title_align = LV_ALIGN_CENTER, .trailing = "AI" },
++    [ARCADE_TETRIS] = { .title = "Tetris", .title_align = LV_ALIGN_CENTER, .trailing = "AI" },
++};
++
+ static const arcade_ops_t s_ops[ARCADE_KIND_COUNT] = {
+     [ARCADE_SNAKE]  = { snake_reset,  snake_update,  snake_draw,  snake_status,  120 },
+     [ARCADE_PONG]   = { pong_reset,   pong_update,   pong_draw,   pong_status,    55 },
+@@ -170,34 +176,31 @@ static const arcade_ops_t s_ops[ARCADE_KIND_COUNT] = {
+ 
+ lv_obj_t * cellphone_snake_create(lv_obj_t * parent)
+ {
+-    return arcade_create(parent, ARCADE_SNAKE, "Snake");
++    return arcade_create(parent, ARCADE_SNAKE);
+ }
+ 
+ lv_obj_t * cellphone_pong_create(lv_obj_t * parent)
+ {
+-    return arcade_create(parent, ARCADE_PONG, "Pong");
++    return arcade_create(parent, ARCADE_PONG);
+ }
+ 
+ lv_obj_t * cellphone_tetris_create(lv_obj_t * parent)
+ {
+-    return arcade_create(parent, ARCADE_TETRIS, "Tetris");
++    return arcade_create(parent, ARCADE_TETRIS);
+ }
+ 
+ /**********************
+  *   STATIC FUNCTIONS
+  **********************/
+ 
+-static lv_obj_t * arcade_create(lv_obj_t * parent, arcade_kind_t kind,
+-                                const char * title)
++static lv_obj_t * arcade_create(lv_obj_t * parent, arcade_kind_t kind)
+ {
+     arcade_game_t * game = lv_malloc_zeroed(sizeof(*game));
+     if(!game) return parent;
+ 
+     game->kind = kind;
+ 
+-    lv_obj_t * header = cellphone_section_header(parent, title,
+-                                                 LV_ALIGN_CENTER, "AI");
+-    lv_obj_set_pos(header, 0, 0);
++    cellphone_titlebar_set(parent, &s_titlebars[kind]);
+ 
+     lv_obj_t * board = cellphone_obj_fill(parent, lv_color_hex(0x101614));
+     game->board = board;
+diff --git a/demos/cellphone/lv_demo_cellphone_sms.c b/demos/cellphone/lv_demo_cellphone_sms.c
+index b386820432775ef65d289f6e14471225468c41f8..7fb95850cf6d2fe2d2b39d9896ecaff6220b299e 100644
+--- a/demos/cellphone/lv_demo_cellphone_sms.c
++++ b/demos/cellphone/lv_demo_cellphone_sms.c
+@@ -9,6 +9,7 @@
+ #include "lv_demo_cellphone_data.h"
+ #include "lv_demo_cellphone_softkbd.h"
+ #include "lv_demo_cellphone_style.h"
++#include "lv_demo_cellphone_titlebar.h"
+ 
+ #if LV_USE_DEMO_CELLPHONE
+ 
+@@ -159,9 +160,12 @@ static lv_obj_t * chat_detail_create(lv_obj_t * parent)
+      * header so chrome reads consistently across the app. The size
+      * macro is also used by chat_apply_kb_layout(); using it directly
+      * here keeps both paths anchored to a single source of truth. */
+-    lv_obj_t * header = cellphone_section_header(parent, thread->contact_name,
+-                                                 LV_ALIGN_CENTER, NULL);
+-    lv_obj_set_pos(header, 0, 0);
++    static cellphone_titlebar_t titlebar;
++    titlebar = (cellphone_titlebar_t) {
++        .title = thread->contact_name, .title_align = LV_ALIGN_CENTER,
++        .clicked_cb = chat_background_event_cb
++    };
++    cellphone_titlebar_set(parent, &titlebar);
+ 
+     int32_t container_h = CELLPHONE_CONTENT_H - SMS_INPUT_H - CELLPHONE_SECTION_HDR_H;
+ 
+@@ -176,7 +180,6 @@ static lv_obj_t * chat_detail_create(lv_obj_t * parent)
+     lv_obj_set_flex_align(cont, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+     lv_obj_set_scrollbar_mode(cont, LV_SCROLLBAR_MODE_AUTO);
+     lv_obj_add_event_cb(cont, chat_background_event_cb, LV_EVENT_CLICKED, NULL);
+-    lv_obj_add_event_cb(header, chat_background_event_cb, LV_EVENT_CLICKED, NULL);
+ 
+     /* create message bubbles */
+     uint32_t i;
+@@ -202,9 +205,7 @@ static lv_obj_t * chat_detail_create(lv_obj_t * parent)
+     lv_obj_set_style_pad_column(input_row, 2, 0);
+     cellphone_obj_set_bg(input_row, CELLPHONE_BG_BAR);
+     lv_obj_set_style_pad_all(input_row, 2, 0);
+-    cellphone_obj_add_border(input_row, CELLPHONE_BORDER_LINE, 0);
+-    lv_obj_set_style_border_width(input_row, 1, 0);
+-    lv_obj_set_style_border_side(input_row, LV_BORDER_SIDE_TOP, 0);
++    cellphone_obj_add_separator(input_row, LV_BORDER_SIDE_TOP);
+ 
+     lv_obj_t * input = lv_textarea_create(input_row);
+     lv_obj_set_height(input, SMS_INPUT_H - 4);
+diff --git a/demos/cellphone/lv_demo_cellphone_softkbd.c b/demos/cellphone/lv_demo_cellphone_softkbd.c
+index 82e9d7f8c2fa85b06be7f602c387c4558be6437e..eec695edb7cc2b3f0e44edbea49ce5e47421d3a6 100644
+--- a/demos/cellphone/lv_demo_cellphone_softkbd.c
++++ b/demos/cellphone/lv_demo_cellphone_softkbd.c
+@@ -257,13 +257,10 @@ static void softkbd_apply_style(lv_obj_t * kb)
+     lv_obj_set_style_pad_right(kb, 3, 0);
+     lv_obj_set_style_pad_gap(kb, 3, 0);
+     lv_obj_set_style_radius(kb, 0, 0);
+-    lv_obj_set_style_border_width(kb, 0, 0);
+     cellphone_obj_set_bg(kb, CELLPHONE_BG_BAR);
+     /* 1-px top border so the keyboard reads as a distinct band when sliding
+      * over a busy chat history. */
+-    cellphone_obj_add_border(kb, CELLPHONE_BORDER_LINE, 0);
+-    lv_obj_set_style_border_width(kb, 1, 0);
+-    lv_obj_set_style_border_side(kb, LV_BORDER_SIDE_TOP, 0);
++    cellphone_obj_add_separator(kb, LV_BORDER_SIDE_TOP);
+ 
+     /* Style each key (LV_PART_ITEMS) — flat, slightly rounded, themed. */
+     cellphone_obj_add_font(kb, CELLPHONE_FONT_ROLE_NORMAL, LV_PART_ITEMS);
+diff --git a/demos/cellphone/lv_demo_cellphone_style.c b/demos/cellphone/lv_demo_cellphone_style.c
+index dc42996084b252be1e72e1ada418b018c2e1b22f..4ad8f3abf1b09d5547b966d8693c678e3af5d6fa 100644
+--- a/demos/cellphone/lv_demo_cellphone_style.c
++++ b/demos/cellphone/lv_demo_cellphone_style.c
+@@ -14,6 +14,8 @@ static lv_style_t s_bg[CELLPHONE_BG_COUNT];
+ static lv_style_t s_fg[CELLPHONE_FG_COUNT];
+ static lv_style_t s_font[CELLPHONE_FONT_ROLE_COUNT];
+ static lv_style_t s_border[CELLPHONE_BORDER_COUNT];
++static lv_style_t s_separator_top;
++static lv_style_t s_separator_bottom;
+ static lv_style_t s_pressed;
+ static lv_style_t s_pressed_accent;
+ static bool s_inited;
+@@ -25,6 +27,12 @@ static void styles_init(void)
+     for(uint32_t i = 0; i < CELLPHONE_FG_COUNT; i++) lv_style_init(&s_fg[i]);
+     for(uint32_t i = 0; i < CELLPHONE_FONT_ROLE_COUNT; i++) lv_style_init(&s_font[i]);
+     for(uint32_t i = 0; i < CELLPHONE_BORDER_COUNT; i++) lv_style_init(&s_border[i]);
++    lv_style_init(&s_separator_top);
++    lv_style_set_border_width(&s_separator_top, 1);
++    lv_style_set_border_side(&s_separator_top, LV_BORDER_SIDE_TOP);
++    lv_style_init(&s_separator_bottom);
++    lv_style_set_border_width(&s_separator_bottom, 1);
++    lv_style_set_border_side(&s_separator_bottom, LV_BORDER_SIDE_BOTTOM);
+     lv_style_init(&s_pressed);
+     lv_style_init(&s_pressed_accent);
+     s_inited = true;
+@@ -91,6 +99,8 @@ void cellphone_styles_sync(void)
+     lv_style_set_bg_opa(&s_pressed_accent, LV_OPA_20);
+ 
+     lv_style_set_border_color(&s_border[CELLPHONE_BORDER_LINE], t->indicator);
++    lv_style_set_border_color(&s_separator_top, t->indicator);
++    lv_style_set_border_color(&s_separator_bottom, t->indicator);
+     lv_style_set_border_color(&s_border[CELLPHONE_BORDER_ACCENT], t->primary);
+     lv_style_set_border_color(&s_border[CELLPHONE_BORDER_BAR], t->navbar);
+ }
+@@ -139,6 +149,11 @@ void cellphone_obj_add_border(lv_obj_t * obj, cellphone_border_t role, lv_style_
+     lv_obj_add_style(obj, &s_border[role], selector);
+ }
+ 
++void cellphone_obj_add_separator(lv_obj_t * obj, lv_border_side_t side)
++{
++    lv_obj_add_style(obj, side == LV_BORDER_SIDE_TOP ? &s_separator_top : &s_separator_bottom, 0);
++}
++
+ void cellphone_obj_add_pressed_accent(lv_obj_t * obj)
+ {
+     lv_obj_add_style(obj, &s_pressed_accent, LV_STATE_PRESSED);
+diff --git a/demos/cellphone/lv_demo_cellphone_style.h b/demos/cellphone/lv_demo_cellphone_style.h
+index b5bc8b5338aa596166955838711fb801e02c2dfc..d4f06bf37f4091ba9eb4211c2476948ebf0d4db3 100644
+--- a/demos/cellphone/lv_demo_cellphone_style.h
++++ b/demos/cellphone/lv_demo_cellphone_style.h
+@@ -88,6 +88,9 @@ void cellphone_obj_add_fg(lv_obj_t * obj, cellphone_fg_t role, lv_style_selector
+ /** Attach a border color to one part or state. */
+ void cellphone_obj_add_border(lv_obj_t * obj, cellphone_border_t role, lv_style_selector_t selector);
+ 
++/** Draw the shared 1 px separator line along the top or bottom edge. */
++void cellphone_obj_add_separator(lv_obj_t * obj, lv_border_side_t side);
++
+ /** Attach a theme font to one part or state. */
+ void cellphone_obj_add_font(lv_obj_t * obj, cellphone_font_role_t font, lv_style_selector_t selector);
+ 
+diff --git a/demos/cellphone/lv_demo_cellphone_titlebar.c b/demos/cellphone/lv_demo_cellphone_titlebar.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..39a9820e32d7a470c95fa3473b56b2688769aafb
+--- /dev/null
++++ b/demos/cellphone/lv_demo_cellphone_titlebar.c
+@@ -0,0 +1,102 @@
++/**
++ * @file lv_demo_cellphone_titlebar.c
++ *
++ * Shared title bar (see the header).
++ */
++
++#include "lv_demo_cellphone_titlebar.h"
++#include "lv_demo_cellphone_style.h"
++
++#if LV_USE_DEMO_CELLPHONE
++
++#define TRAILING_BTN_W 36
++
++static lv_obj_t * s_bar;
++static lv_obj_t * s_title;
++static lv_obj_t * s_trailing;
++static lv_obj_t * s_trailing_btn;
++static const cellphone_titlebar_t * s_shown;
++
++static void set_hidden(lv_obj_t * obj, bool hidden)
++{
++    if(hidden) lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
++    else lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
++}
++
++static void bar_clicked_cb(lv_event_t * e)
++{
++    if(s_shown && s_shown->clicked_cb) s_shown->clicked_cb(e);
++}
++
++static void trailing_clicked_cb(lv_event_t * e)
++{
++    if(s_shown && s_shown->trailing_cb) s_shown->trailing_cb(e);
++}
++
++static void bar_delete_cb(lv_event_t * e)
++{
++    LV_UNUSED(e);
++    s_bar = NULL;
++    s_title = NULL;
++    s_trailing = NULL;
++    s_trailing_btn = NULL;
++    s_shown = NULL;
++}
++
++void cellphone_titlebar_create(lv_obj_t * layer)
++{
++    s_shown = NULL;
++
++    s_bar = cellphone_obj_bare(layer);
++    cellphone_obj_set_bg(s_bar, CELLPHONE_BG_NAVBAR);
++    lv_obj_set_pos(s_bar, 0, CELLPHONE_CONTENT_Y);
++    lv_obj_set_size(s_bar, CELLPHONE_CONTENT_W, CELLPHONE_SECTION_HDR_H);
++    lv_obj_remove_flag(s_bar, LV_OBJ_FLAG_SCROLLABLE);
++    lv_obj_add_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
++    lv_obj_add_event_cb(s_bar, bar_clicked_cb, LV_EVENT_CLICKED, NULL);
++    lv_obj_add_event_cb(s_bar, bar_delete_cb, LV_EVENT_DELETE, NULL);
++
++    s_title = cellphone_label_themed(s_bar, "", CELLPHONE_FONT_ROLE_SM, CELLPHONE_FG_TEXT);
++
++    s_trailing = cellphone_label_themed(s_bar, "", CELLPHONE_FONT_ROLE_HEADING, CELLPHONE_FG_TEXT);
++    lv_obj_align(s_trailing, LV_ALIGN_RIGHT_MID, -8, 0);
++
++    s_trailing_btn = lv_button_create(s_bar);
++    lv_obj_set_size(s_trailing_btn, TRAILING_BTN_W, CELLPHONE_SECTION_HDR_H - 2);
++    lv_obj_align(s_trailing_btn, LV_ALIGN_RIGHT_MID, 0, 0);
++    lv_obj_set_style_bg_opa(s_trailing_btn, LV_OPA_TRANSP, 0);
++    lv_obj_set_style_border_width(s_trailing_btn, 0, 0);
++    lv_obj_set_style_shadow_width(s_trailing_btn, 0, 0);
++    lv_obj_set_style_pad_all(s_trailing_btn, 0, 0);
++    lv_obj_add_event_cb(s_trailing_btn, trailing_clicked_cb, LV_EVENT_CLICKED, NULL);
++}
++
++void cellphone_titlebar_set(lv_obj_t * content, const cellphone_titlebar_t * cfg)
++{
++    lv_obj_set_user_data(content, (void *)cfg);
++    if(lv_obj_get_parent(content) != cellphone_screen_top()) return;
++
++    s_shown = NULL;     /* the same config may hold new text */
++    cellphone_titlebar_refresh();
++}
++
++void cellphone_titlebar_refresh(void)
++{
++    if(!s_bar) return;
++
++    lv_obj_t * screen = cellphone_screen_top();
++    lv_obj_t * content = screen ? lv_obj_get_child(screen, 0) : NULL;
++    const cellphone_titlebar_t * cfg = content ? lv_obj_get_user_data(content) : NULL;
++
++    if(cfg && cfg != s_shown) {
++        /* Inset the title only at an edge, so a centered one stays centered. */
++        lv_label_set_text(s_title, cfg->title);
++        lv_obj_align(s_title, cfg->title_align, cfg->title_align == LV_ALIGN_LEFT_MID ? 8 : 0, 0);
++        lv_label_set_text(s_trailing, cfg->trailing ? cfg->trailing : "");
++        set_hidden(s_trailing_btn, cfg->trailing_cb == NULL);
++    }
++    s_shown = cfg;
++    set_hidden(s_bar, cfg == NULL);
++}
++
++#endif /* LV_USE_DEMO_CELLPHONE */
+diff --git a/demos/cellphone/lv_demo_cellphone_titlebar.h b/demos/cellphone/lv_demo_cellphone_titlebar.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..98a9f85cb4b9a5337fce1ae495d332cc8640a031
+--- /dev/null
++++ b/demos/cellphone/lv_demo_cellphone_titlebar.h
+@@ -0,0 +1,44 @@
++/**
++ * @file lv_demo_cellphone_titlebar.h
++ *
++ * The title bar below the status bar. There is one, in the persistent overlay;
++ * a screen only says what it shows.
++ */
++
++#ifndef LV_DEMO_CELLPHONE_TITLEBAR_H
++#define LV_DEMO_CELLPHONE_TITLEBAR_H
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#include "lv_demo_cellphone_common.h"
++
++/** What the bar shows for one screen. Not copied: keep it (and its strings)
++ *  alive as long as the screen. */
++typedef struct {
++    const char * title;
++    lv_align_t title_align;         /* LV_ALIGN_LEFT_MID or LV_ALIGN_CENTER */
++    const char * trailing;          /* text at the right edge, or NULL */
++    lv_event_cb_t trailing_cb;      /* makes the right edge a button, or NULL */
++    lv_event_cb_t clicked_cb;       /* tap anywhere else on the bar, or NULL */
++} cellphone_titlebar_t;
++
++/** Create the bar, hidden, in the overlay host. */
++void cellphone_titlebar_create(lv_obj_t * layer);
++
++/**
++ * Set the title bar of a screen. `content` is the parent its create function got.
++ * The bar covers the first CELLPHONE_SECTION_HDR_H rows of the content area, so
++ * start the screen's own widgets below. NULL: no bar, which is the default.
++ */
++void cellphone_titlebar_set(lv_obj_t * content, const cellphone_titlebar_t * cfg);
++
++/** Show what the top screen asked for. Call when the top screen changes. */
++void cellphone_titlebar_refresh(void);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif /* LV_DEMO_CELLPHONE_TITLEBAR_H */
