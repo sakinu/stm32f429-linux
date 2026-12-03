@@ -36,7 +36,7 @@ stm32f429-linux/
 │
 ├── cellphone/                 # LVGL「手機模擬器」App（見下方「顯示與圖形架構」）
 │   ├── cellphone-build.sh
-│   ├── 0001~0008-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
+│   ├── 0001~0009-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
 │   ├── lv_port_linux/         # 每次 full build 都會重新 clone 出來的上游樹（固定 commit，.gitignore）
 │   └── tslib/                 # 觸控輸入函式庫（從上游 clone 固定 commit，建置後快取，.gitignore）
 │
@@ -132,8 +132,8 @@ STM32F427xx 也有）這兩顆圖形相關硬體週邊（詳見 `datasheet/DS_st
 ## cellphone App 架構
 
 `cellphone/` 本身**不是**這個 repo 直接維護原始碼，而是每次「完整建置」時去
-clone 作者自己 fork 的 `lv_port_linux`（`cellphone` 分支）、再用 `git am` 依序疊上 9 個
-patch（lvgl 6 個、port 3 個，各是一個 commit）：
+clone 作者自己 fork 的 `lv_port_linux`（`cellphone` 分支）、再用 `git am` 依序疊上 10 個
+patch（lvgl 7 個、port 3 個，各是一個 commit）：
 
 | Patch | 內容 |
 |---|---|
@@ -144,6 +144,7 @@ patch（lvgl 6 個、port 3 個，各是一個 commit）：
 | `0006` (lvgl) | DOOM App：用 `vfork` 啟動 `doomdrm`（交出 DRM master、釋放/重建畫面 buffer 讓 SDRAM 空間給 DOOM 用），並在桌面註冊「Doom」圖示 |
 | `0007` (lvgl) | 主題共用樣式（`lv_demo_cellphone_style.c`）：背景與前景分成不同角色。所有隨主題變色的畫面都已改用；換主題只更新樣式並重繪，不重建元件 |
 | `0008` (lvgl) | 簡訊列表改成可換行，聯絡人名稱不再被預覽文字擠到寬度 0 |
+| `0009` (lvgl) | App 關閉時保留畫面，再次開啟只切換顯示，不重建元件 |
 
 計時／診斷用的程式不在這個系列裡，放在主 repo 的 `profiling` 分支
 （`cellphone/profiling/`，用 `profiling.sh apply|remove` 套用或移除）。

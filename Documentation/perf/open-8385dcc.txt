@@ -1,0 +1,27 @@
+home             used 329840 in  713  free 451660 in  52  biggest 206484  frag 0.543  cur_used 329840  max_used 349280  (try 1)
+1 phone       open 2.06s (2 flips, from 1.13)   back 1.87s (3 flips)  in-app used 103012 in  926  free 677652 in  48  biggest 440740  fra
+1 contacts    open 2.32s (2 flips, from 1.13)   back 1.86s (3 flips)  in-app used 105448 in  961  free 675108 in  40  biggest 440740  fra
+1 messages    open 1.88s (2 flips, from 1.13)   back 1.86s (3 flips)  in-app used  99548 in  814  free 681596 in  40  biggest 440740  fra
+1 calculator  open 2.02s (2 flips, from 1.10)   back 1.86s (3 flips)  in-app used 105876 in 1027  free 674440 in  34  biggest 440740  fra
+1 music       open 4.46s (8 flips, from 1.09)   back 4.53s (16 flips) BACK MISSED  in-app no consistent snapshot (heap busy)
+1 photos      open 4.41s (3 flips, from 1.10)   back 1.85s (3 flips)  in-app used 100644 in  861  free 680344 in  32  biggest 440740  fra
+1 camera      open 2.04s (2 flips, from 1.09) NOT OPENED  back 1.83s (3 flips)  in-app used 100064 in  834  free 681024 in  34  biggest 440740  fra
+1 settings    open 3.82s (2 flips, from 1.14)   back 1.85s (3 flips)  in-app used 109140 in 1028  free 671108 in  50  biggest 440740  fra
+1 calllog     open 3.35s (2 flips, from 1.10)   back 1.85s (3 flips)  in-app used 113452 in 1175  free 666136 in  68  biggest 440740  fra
+2 phone       open 2.05s (2 flips, from 1.10)   back 1.85s (3 flips)  in-app used 103240 in  928  free 677392 in  54  biggest 440740  fra
+2 contacts    open 2.33s (2 flips, from 1.13)   back 1.87s (3 flips)  in-app used 105764 in  963  free 674736 in  52  biggest 440740  fra
+2 messages    open 1.88s (2 flips, from 1.12)   back 1.85s (4 flips)  in-app used 100084 in  821  free 681048 in  36  biggest 440740  fra
+home             used 330440 in  725  free 451032 in  47  biggest 323612  frag 0.283  cur_used 330440  max_used 349280  (try 1)
+1 photos      open 1.89s (2 flips, from 1.14)   back 1.85s (3 flips)  in-app used 101088 in  868  free 679832 in  42  biggest 440740  fra
+1 settings    open 3.78s (2 flips, from 1.11)   back 1.88s (3 flips)  in-app used 109200 in 1028  free 671048 in  50  biggest 440740  fra
+1 calllog     open 3.36s (2 flips, from 1.13)   back 1.88s (3 flips)  in-app used 113320 in 1171  free 666264 in  73  biggest 440740  fra
+1 camera      open 2.05s (2 flips, from 1.09) NOT OPENED  back 1.86s (3 flips)  in-app used 100568 in  836  free 680496 in  38  biggest 440740  fra
+2 photos      open 1.89s (2 flips, from 1.14)   back 1.84s (3 flips)  in-app used 101188 in  861  free 679752 in  44  biggest 440740  fra
+2 settings    open 3.79s (2 flips, from 1.10)   back 1.87s (3 flips)  in-app used 109536 in 1030  free 670684 in  55  biggest 440740  fra
+2 calllog     open 3.35s (2 flips, from 1.13)   back 1.87s (3 flips)  in-app used 113644 in 1172  free 665900 in  82  biggest 440740  fra
+2 camera      open 2.06s (2 flips, from 1.11) NOT OPENED  back 1.86s (3 flips)  in-app used 100864 in  838  free 680188 in  39  biggest 440740  fra
+home after       used 330896 in  718  free 450580 in  53  biggest 323612  frag 0.282  cur_used 330896  max_used 349280  (try 1)
+SUM photos      open first 1.89 median 1.89  back median 1.84  n=2/2
+SUM settings    open first 3.78 median 3.79  back median 1.87  n=2/2
+SUM calllog     open first 3.36 median 3.35  back median 1.88  n=2/2
+SUM camera      open first 0.00 median 0.00  back median 1.86  n=0/2

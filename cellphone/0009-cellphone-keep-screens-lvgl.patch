@@ -1,0 +1,544 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Thu, 3 Dec 2026 22:55:28 +0800
+Subject: [PATCH] feat(cellphone): keep app screens instead of rebuilding them
+
+- problem: opening an app built its whole widget tree and leaving deleted it;
+  on the board Settings took about 2.7 s to open, Call Log 2.2 s
+- a closed app's screen moves to an LVGL screen that is never loaded and moves
+  back on the next open; it is not just hidden, because every invalidation
+  walks the active screen, hidden objects included
+- new closed event: apps reset their state there, so a reopened app looks new
+- Music stops its scrolling labels when closed: Photos only decodes while no
+  animation is running
+- Doom, the lock screen and the detail pages are still created every time
+- off when LV_MEM_SIZE is below 512 KB
+- host: opening 12 apps again takes 1.6 ms instead of 16.6 ms, not rendered
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ demos/cellphone/lv_demo_cellphone.c          | 115 +++++++++++++++++--
+ demos/cellphone/lv_demo_cellphone_calc.c     |  11 ++
+ demos/cellphone/lv_demo_cellphone_common.h   |  18 +++
+ demos/cellphone/lv_demo_cellphone_contacts.c |  10 ++
+ demos/cellphone/lv_demo_cellphone_dialer.c   |  12 ++
+ demos/cellphone/lv_demo_cellphone_game.c     |  13 +++
+ demos/cellphone/lv_demo_cellphone_music.c    |  21 ++++
+ demos/cellphone/lv_demo_cellphone_settings.c |  13 +++
+ demos/cellphone/lv_demo_cellphone_softkbd.c  |   9 ++
+ demos/cellphone/lv_demo_cellphone_softkbd.h  |   6 +
+ 10 files changed, 219 insertions(+), 9 deletions(-)
+
+diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
+index eab818e9bb30b0bbdcc2a944de44ccadf966f98c..ae6a783de44e3421530d2131b0036583231c3cee 100644
+--- a/demos/cellphone/lv_demo_cellphone.c
++++ b/demos/cellphone/lv_demo_cellphone.c
+@@ -281,6 +281,12 @@ static void create_stack_sequence(const cellphone_screen_create_fn * fns,
+ static void create_hosts(lv_obj_t * host_parent);
+ static void apply_pressed_feedback_recursive(lv_obj_t * obj);
+ static void screen_delete_timer_cb(lv_timer_t * timer);
++static lv_obj_t * screen_create(cellphone_screen_create_fn fn);
++static int32_t kept_index(cellphone_screen_create_fn fn);
++static void kept_reset_recursive(lv_obj_t * obj);
++static void screen_close(lv_obj_t * scr, cellphone_screen_create_fn fn);
++static lv_obj_t * screen_reopen(cellphone_screen_create_fn fn);
++static void kept_free(void);
+ #if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
+     static bool parent_is_active_screen(lv_obj_t * parent);
+     static void prepare_skin_parent(lv_obj_t * parent);
+@@ -308,6 +314,7 @@ static bool s_demo_args_valid;
+ static bool s_screen_transitions_enabled = false;   /* all UI motion off by default */
+ static uint32_t s_screen_event_shown;
+ static uint32_t s_screen_event_hidden;
++static uint32_t s_screen_event_closed;
+ 
+ /** Global pressed-feedback style: darken interactive widgets on touch. */
+ 
+@@ -410,6 +417,12 @@ static const cellphone_app_entry_t s_apps[] = {
+ 
+ #define APP_COUNT (sizeof(s_apps) / sizeof(s_apps[0]))
+ 
++/** Screens of closed apps, by s_apps[] index. They wait on an LVGL screen that is
++ *  never loaded, not hidden in the stack host: every invalidation walks the whole
++ *  active screen, hidden objects included. */
++static lv_obj_t * s_kept_host;
++static lv_obj_t * s_kept[APP_COUNT];
++
+ /**********************
+  *   GLOBAL FUNCTIONS
+  **********************/
+@@ -500,6 +513,12 @@ uint32_t cellphone_screen_event_hidden(void)
+     return s_screen_event_hidden;
+ }
+ 
++uint32_t cellphone_screen_event_closed(void)
++{
++    if(s_screen_event_closed == 0) s_screen_event_closed = lv_event_register_id();
++    return s_screen_event_closed;
++}
++
+ /*---------------------------------------------------------------------------
+  * Public API
+  *---------------------------------------------------------------------------*/
+@@ -571,6 +590,7 @@ void lv_demo_cellphone_with_args(const lv_demo_args_t * args)
+ #endif
+         lv_obj_delete(s_root);
+     }
++    kept_free();
+ 
+     if(s_idle_timer) {
+         lv_timer_delete(s_idle_timer);
+@@ -815,14 +835,8 @@ lv_obj_t * cellphone_label(lv_obj_t * parent, const char * text,
+  * Screen stack
+  *---------------------------------------------------------------------------*/
+ 
+-void cellphone_screen_push(cellphone_screen_create_fn fn)
++static lv_obj_t * screen_create(cellphone_screen_create_fn fn)
+ {
+-    if(s_stack_top >= CELLPHONE_SCREEN_STACK_DEPTH - 1) return;
+-    if(!fn) return;
+-    if(!s_stack_host) return;
+-
+-    lv_obj_update_layout(s_stack_host);
+-
+     /* Create a new page within the demo root so the demo can run embedded.
+      * Strip all default theme styles (padding, border, radius) so the page
+      * fills s_stack_host edge-to-edge without clipping its children. */
+@@ -848,6 +862,20 @@ void cellphone_screen_push(cellphone_screen_create_fn fn)
+     fn(content);
+     apply_pressed_feedback_recursive(scr);
+ 
++    return scr;
++}
++
++void cellphone_screen_push(cellphone_screen_create_fn fn)
++{
++    if(s_stack_top >= CELLPHONE_SCREEN_STACK_DEPTH - 1) return;
++    if(!fn) return;
++    if(!s_stack_host) return;
++
++    lv_obj_update_layout(s_stack_host);
++
++    lv_obj_t * scr = screen_reopen(fn);
++    if(!scr) scr = screen_create(fn);
++
+     lv_obj_t * prev_scr = s_stack_top >= 0 ? s_stack[s_stack_top].screen : NULL;
+ 
+     /* Push onto stack */
+@@ -895,6 +923,7 @@ void cellphone_screen_pop(void)
+ 
+     /* Drop the stack reference immediately so reopen paths cannot touch the
+      * old screen through singleton state while it slides out. */
++    cellphone_screen_create_fn old_fn = s_stack[s_stack_top].create_fn;
+     s_stack[s_stack_top].screen = NULL;
+     s_stack_top--;
+ 
+@@ -926,7 +955,7 @@ void cellphone_screen_pop(void)
+     }
+     else {
+         lv_obj_set_x(prev_scr, 0);
+-        lv_obj_delete(old_scr);
++        screen_close(old_scr, old_fn);
+     }
+ }
+ 
+@@ -951,7 +980,7 @@ void cellphone_screen_home(void)
+             else lv_obj_delete(scr);
+         }
+         else {
+-            lv_obj_delete(scr);
++            screen_close(scr, s_stack[i].create_fn);
+         }
+         s_stack[i].screen = NULL;
+     }
+@@ -1092,6 +1121,74 @@ static void create_stack_sequence(const cellphone_screen_create_fn * fns,
+     cellphone_screen_set_transitions_enabled(transitions_enabled);
+ }
+ 
++/* Slot of an app whose screen may be kept, or -1. Doom launches from its create
++ * function, so it must run every time. Screens that are not apps (lock, detail
++ * pages) depend on what was selected and are always created anew. */
++static int32_t kept_index(cellphone_screen_create_fn fn)
++{
++#if CELLPHONE_KEEP_SCREENS
++    if(fn == cellphone_doom_create) return -1;
++    for(uint32_t i = 0; i < APP_COUNT; i++) {
++        if(s_apps[i].create == fn) return (int32_t)i;
++    }
++#else
++    LV_UNUSED(fn);
++#endif
++    return -1;
++}
++
++/* What every app expects of a new screen: lists at the top, no open popup. */
++static void kept_reset_recursive(lv_obj_t * obj)
++{
++    if(lv_obj_has_class(obj, &lv_dropdown_class)) lv_dropdown_close(obj);
++    if(lv_obj_get_scroll_x(obj) || lv_obj_get_scroll_y(obj)) lv_obj_scroll_to(obj, 0, 0, LV_ANIM_OFF);
++
++    uint32_t child_count = lv_obj_get_child_count(obj);
++    for(uint32_t i = 0; i < child_count; i++) {
++        kept_reset_recursive(lv_obj_get_child(obj, i));
++    }
++}
++
++/* Take a screen off the stack: keep it if it is an app's, else delete it. */
++static void screen_close(lv_obj_t * scr, cellphone_screen_create_fn fn)
++{
++    int32_t idx = kept_index(fn);
++    if(idx >= 0 && !s_kept[idx] && !s_kept_host) {
++        s_kept_host = lv_obj_create(NULL);
++        if(s_kept_host) lv_obj_remove_style_all(s_kept_host);
++    }
++    if(idx < 0 || s_kept[idx] || !s_kept_host) {
++        lv_obj_delete(scr);
++        return;
++    }
++
++    lv_obj_send_event(scr, (lv_event_code_t)cellphone_screen_event_closed(), NULL);
++    kept_reset_recursive(scr);
++
++    lv_obj_invalidate(scr);     /* lv_obj_set_parent() only redraws the new place */
++    lv_obj_set_parent(scr, s_kept_host);
++    s_kept[idx] = scr;
++}
++
++/* Put a kept screen back on top of the stack host. NULL if there is none. */
++static lv_obj_t * screen_reopen(cellphone_screen_create_fn fn)
++{
++    int32_t idx = kept_index(fn);
++    if(idx < 0 || !s_kept[idx]) return NULL;
++
++    lv_obj_t * scr = s_kept[idx];
++    s_kept[idx] = NULL;
++    lv_obj_set_parent(scr, s_stack_host);
++    return scr;
++}
++
++static void kept_free(void)
++{
++    lv_memzero(s_kept, sizeof(s_kept));
++    if(s_kept_host && lv_obj_is_valid(s_kept_host)) lv_obj_delete(s_kept_host);
++    s_kept_host = NULL;
++}
++
+ static void screen_delete_timer_cb(lv_timer_t * timer)
+ {
+     lv_obj_t * obj = lv_timer_get_user_data(timer);
+diff --git a/demos/cellphone/lv_demo_cellphone_calc.c b/demos/cellphone/lv_demo_cellphone_calc.c
+index 33d182f922f65e1fab7e832bddd93a91b2d267ff..038c03347afdc917cc4d54e05dc0896bc4bd50db 100644
+--- a/demos/cellphone/lv_demo_cellphone_calc.c
++++ b/demos/cellphone/lv_demo_cellphone_calc.c
+@@ -45,6 +45,7 @@
+ static void calc_key_event_cb(lv_event_t * e);
+ static void update_display(void);
+ static void reset_state(void);
++static void calc_closed_cb(lv_event_t * e);
+ static bool execute_op(void);
+ static bool scaled_mul(int64_t a, int64_t b, int64_t * res);
+ static void format_scaled(int64_t val);
+@@ -113,6 +114,9 @@ lv_obj_t * cellphone_calc_create(lv_obj_t * parent)
+     CELLPHONE_CALC_KEY_LIST(X)
+ #undef X
+ 
++    lv_obj_add_event_cb(lv_obj_get_parent(parent), calc_closed_cb,
++                        (lv_event_code_t)cellphone_screen_event_closed(), NULL);
++
+     return parent;
+ }
+ 
+@@ -120,6 +124,13 @@ lv_obj_t * cellphone_calc_create(lv_obj_t * parent)
+  *   STATIC FUNCTIONS
+  **********************/
+ 
++static void calc_closed_cb(lv_event_t * e)
++{
++    LV_UNUSED(e);
++    reset_state();
++    update_display();
++}
++
+ static void reset_state(void)
+ {
+     s_accumulator  = 0;
+diff --git a/demos/cellphone/lv_demo_cellphone_common.h b/demos/cellphone/lv_demo_cellphone_common.h
+index 57a1f65a9e00baa4940b821d444d0e64cd8dc4f3..8fbe1bed55c337e909989d3428f8f28f2be06cb1 100644
+--- a/demos/cellphone/lv_demo_cellphone_common.h
++++ b/demos/cellphone/lv_demo_cellphone_common.h
+@@ -237,6 +237,14 @@ void cellphone_date_now(char * buf, uint32_t buf_len);
+  *********************/
+ #define CELLPHONE_SCREEN_STACK_DEPTH 8
+ 
++/**
++ * Keep a closed app's screen instead of deleting it, so opening the app again
++ * only shows it. Costs about 4-18 KB of LVGL heap per app on a 32-bit target.
++ */
++#ifndef CELLPHONE_KEEP_SCREENS
++#define CELLPHONE_KEEP_SCREENS (LV_MEM_SIZE >= 512 * 1024)
++#endif
++
+ typedef lv_obj_t * (*cellphone_screen_create_fn)(lv_obj_t * parent);
+ 
+ /**
+@@ -293,6 +301,16 @@ uint32_t cellphone_screen_event_shown(void);
+  */
+ uint32_t cellphone_screen_event_hidden(void);
+ 
++/**
++ * Custom event code sent to an app's screen when the app is closed but its
++ * screen is kept (see CELLPHONE_KEEP_SCREENS), after the hidden event. Reset
++ * here whatever must look new the next time the app opens: the create function
++ * does not run again, and LV_EVENT_DELETE only fires on a rebuild.
++ * Stop endless animations too: a paused one still counts as running, and Photos
++ * waits for lv_anim_count_running() == 0 before it decodes.
++ */
++uint32_t cellphone_screen_event_closed(void);
++
+ /**
+  * Show or hide the status bar and nav bar overlays.
+  * The lock screen hides them so it can be full-screen.
+diff --git a/demos/cellphone/lv_demo_cellphone_contacts.c b/demos/cellphone/lv_demo_cellphone_contacts.c
+index dc89abacfb3da3df9bd3a11f0375b2ccf1240945..d71ebd388edafbd2878d890d1ee338d5b61ed12f 100644
+--- a/demos/cellphone/lv_demo_cellphone_contacts.c
++++ b/demos/cellphone/lv_demo_cellphone_contacts.c
+@@ -49,6 +49,7 @@ static void add_save_cb(lv_event_t * e);
+ static void add_input_event_cb(lv_event_t * e);
+ static void add_background_cb(lv_event_t * e);
+ static void contacts_delete_cb(lv_event_t * e);
++static void contacts_closed_cb(lv_event_t * e);
+ static void add_overlay_close(void);
+ static void add_layout_reflow(bool animated);
+ static void add_kb_hidden_cb(void);
+@@ -94,6 +95,8 @@ lv_obj_t * cellphone_contacts_create(lv_obj_t * parent)
+     populate_contacts_list(list);
+ 
+     lv_obj_add_event_cb(parent, contacts_delete_cb, LV_EVENT_DELETE, NULL);
++    lv_obj_add_event_cb(lv_obj_get_parent(parent), contacts_closed_cb,
++                        (lv_event_code_t)cellphone_screen_event_closed(), NULL);
+     return parent;
+ }
+ 
+@@ -351,6 +354,13 @@ static void contacts_delete_cb(lv_event_t * e)
+     lv_memzero(s_add_fields, sizeof(s_add_fields));
+ }
+ 
++static void contacts_closed_cb(lv_event_t * e)
++{
++    LV_UNUSED(e);
++    add_overlay_close();
++    cellphone_softkbd_delete();
++}
++
+ static void add_overlay_close(void)
+ {
+     cellphone_softkbd_set_hidden_cb(NULL);
+diff --git a/demos/cellphone/lv_demo_cellphone_dialer.c b/demos/cellphone/lv_demo_cellphone_dialer.c
+index 5ab995b8aa318ae8c5ed5c13a9b600b744e610aa..301af454e529b6871a0a94bd3c54bc4b98868ed5 100644
+--- a/demos/cellphone/lv_demo_cellphone_dialer.c
++++ b/demos/cellphone/lv_demo_cellphone_dialer.c
+@@ -31,6 +31,7 @@ static void end_call_cb(lv_event_t * e);
+ static void incall_delete_cb(lv_event_t * e);
+ static void timer_cb(lv_timer_t * t);
+ static void update_number_display(void);
++static void dialer_closed_cb(lv_event_t * e);
+ static lv_obj_t * action_button(lv_obj_t * parent, int32_t w, int32_t h,
+                                 cellphone_bg_t bg, cellphone_fg_t fg,
+                                 cellphone_font_role_t font, const char * text,
+@@ -132,6 +133,9 @@ lv_obj_t * cellphone_dialer_create(lv_obj_t * parent)
+                   CELLPHONE_BG_CALL, CELLPHONE_FG_WHITE,
+                   CELLPHONE_FONT_ROLE_HEADING, LV_SYMBOL_CALL " Call", call_cb);
+ 
++    lv_obj_add_event_cb(lv_obj_get_parent(parent), dialer_closed_cb,
++                        (lv_event_code_t)cellphone_screen_event_closed(), NULL);
++
+     return parent;
+ }
+ 
+@@ -174,6 +178,14 @@ static lv_obj_t * dialer_key_create(lv_obj_t * parent, const char * text, int32_
+     return btn;
+ }
+ 
++static void dialer_closed_cb(lv_event_t * e)
++{
++    LV_UNUSED(e);
++    s_number_len = 0;
++    s_number[0] = '\0';
++    update_number_display();
++}
++
+ static void update_number_display(void)
+ {
+     if(s_number_label) {
+diff --git a/demos/cellphone/lv_demo_cellphone_game.c b/demos/cellphone/lv_demo_cellphone_game.c
+index 2ac2f96c3e2dd319d607958f2b252bf640ce7b7f..111c301a10672dbd5c44e3231b3aa5cf3bd44c4a 100644
+--- a/demos/cellphone/lv_demo_cellphone_game.c
++++ b/demos/cellphone/lv_demo_cellphone_game.c
+@@ -103,6 +103,7 @@ static lv_obj_t * arcade_create(lv_obj_t * parent, arcade_kind_t kind,
+ static void arcade_tick_cb(lv_timer_t * timer);
+ static void arcade_delete_cb(lv_event_t * e);
+ static void arcade_visibility_cb(lv_event_t * e);
++static void arcade_closed_cb(lv_event_t * e);
+ static void arcade_board_draw_cb(lv_event_t * e);
+ static void arcade_status_update(arcade_game_t * game);
+ static void draw_cell(lv_layer_t * layer, const lv_area_t * board_area,
+@@ -220,6 +221,8 @@ static lv_obj_t * arcade_create(lv_obj_t * parent, arcade_kind_t kind,
+                         (lv_event_code_t)cellphone_screen_event_shown(), game);
+     lv_obj_add_event_cb(screen, arcade_visibility_cb,
+                         (lv_event_code_t)cellphone_screen_event_hidden(), game);
++    lv_obj_add_event_cb(screen, arcade_closed_cb,
++                        (lv_event_code_t)cellphone_screen_event_closed(), game);
+ 
+     const arcade_ops_t * ops = &s_ops[kind];
+     ops->reset(&game->u);
+@@ -249,6 +252,15 @@ static void arcade_delete_cb(lv_event_t * e)
+     lv_free(game);
+ }
+ 
++/* The next open starts a new game. */
++static void arcade_closed_cb(lv_event_t * e)
++{
++    arcade_game_t * game = lv_event_get_user_data(e);
++    if(!game) return;
++    s_ops[game->kind].reset(&game->u);
++    arcade_status_update(game);
++}
++
+ static void arcade_visibility_cb(lv_event_t * e)
+ {
+     arcade_game_t * game = lv_event_get_user_data(e);
+@@ -258,6 +270,7 @@ static void arcade_visibility_cb(lv_event_t * e)
+         lv_timer_pause(game->timer);
+     }
+     else {
++        lv_timer_reset(game->timer);    /* a full period first, like a new screen */
+         lv_timer_resume(game->timer);
+     }
+ }
+diff --git a/demos/cellphone/lv_demo_cellphone_music.c b/demos/cellphone/lv_demo_cellphone_music.c
+index c9e65c83e98bb7d1cb2609d7d48fe17f9a3e8b73..3b0be6cd5881945d15f4771cfa2ab973f7dd301d 100644
+--- a/demos/cellphone/lv_demo_cellphone_music.c
++++ b/demos/cellphone/lv_demo_cellphone_music.c
+@@ -33,12 +33,29 @@ static lv_obj_t * s_play_btn;
+ /*********************
+  *  STATIC PROTOTYPES
+  *********************/
++/* Scroll the long titles only while the app is open. */
++static void marquee_cb(lv_event_t * e)
++{
++    lv_obj_t * list = lv_event_get_user_data(e);
++    bool closed = lv_event_get_code(e) == (lv_event_code_t)cellphone_screen_event_closed();
++    lv_label_long_mode_t mode = closed ? LV_LABEL_LONG_MODE_CLIP : LV_LABEL_LONG_MODE_SCROLL_CIRCULAR;
++
++    uint32_t count = lv_obj_get_child_count(list);
++    for(uint32_t i = 0; i < count; i++) {
++        lv_obj_t * btn = lv_obj_get_child(list, i);
++        if(!lv_obj_check_type(btn, &lv_list_button_class)) continue;
++        lv_obj_t * label = lv_obj_get_child(btn, 0);
++        if(lv_label_get_long_mode(label) != mode) lv_label_set_long_mode(label, mode);
++    }
++}
++
+ static void format_time(uint32_t sec, char * buf, uint32_t buf_len);
+ static lv_color_t album_art_color(uint32_t track_idx);
+ static lv_obj_t * now_playing_create(lv_obj_t * parent);
+ static lv_obj_t * transport_button(lv_obj_t * row, const char * symbol,
+                                    lv_event_cb_t cb);
+ static void update_now_playing(void);
++static void marquee_cb(lv_event_t * e);
+ static void track_btn_cb(lv_event_t * e);
+ static void switch_track(uint32_t idx);
+ static void play_pause_cb(lv_event_t * e);
+@@ -68,6 +85,10 @@ lv_obj_t * cellphone_music_create(lv_obj_t * parent)
+         lv_obj_add_event_cb(btn, track_btn_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
+     }
+ 
++    lv_obj_t * screen = lv_obj_get_parent(parent);
++    lv_obj_add_event_cb(screen, marquee_cb, (lv_event_code_t)cellphone_screen_event_shown(), list);
++    lv_obj_add_event_cb(screen, marquee_cb, (lv_event_code_t)cellphone_screen_event_closed(), list);
++
+     return parent;
+ }
+ 
+diff --git a/demos/cellphone/lv_demo_cellphone_settings.c b/demos/cellphone/lv_demo_cellphone_settings.c
+index 66f119591ccaca01085ec7cb704b6596d96235a8..c12063215601e88d97dea4cf2c9aa9c4656cd815 100644
+--- a/demos/cellphone/lv_demo_cellphone_settings.c
++++ b/demos/cellphone/lv_demo_cellphone_settings.c
+@@ -19,6 +19,7 @@
+ static lv_obj_t * create_menu_item(lv_obj_t * parent, const char * icon,
+                                    const char * text);
+ static lv_obj_t * create_display_page(lv_obj_t * menu);
++static void settings_closed_cb(lv_event_t * e);
+ static lv_obj_t * create_sound_page(lv_obj_t * menu);
+ static lv_obj_t * create_wallpaper_page(lv_obj_t * menu);
+ static lv_obj_t * create_time_page(lv_obj_t * menu);
+@@ -98,6 +99,9 @@ lv_obj_t * cellphone_settings_create(lv_obj_t * parent)
+ 
+     lv_menu_set_page(menu, main_page);
+ 
++    lv_obj_add_event_cb(lv_obj_get_parent(parent), settings_closed_cb,
++                        (lv_event_code_t)cellphone_screen_event_closed(), main_page);
++
+     return parent;
+ }
+ 
+@@ -126,6 +130,15 @@ static lv_obj_t * create_menu_item(lv_obj_t * parent, const char * icon,
+     return cont;
+ }
+ 
++/* Back to the main page. Slider and roller positions stay as the user left them. */
++static void settings_closed_cb(lv_event_t * e)
++{
++    lv_obj_t * screen = lv_event_get_target_obj(e);
++    lv_obj_t * menu = lv_obj_get_child(lv_obj_get_child(screen, 0), 0);
++    lv_menu_clear_history(menu);
++    lv_menu_set_page(menu, lv_event_get_user_data(e));
++}
++
+ static lv_obj_t * create_display_page(lv_obj_t * menu)
+ {
+     lv_obj_t * page = lv_menu_page_create(menu, "Display");
+diff --git a/demos/cellphone/lv_demo_cellphone_softkbd.c b/demos/cellphone/lv_demo_cellphone_softkbd.c
+index dd417051157e9c7399257ec98916b36992f8fbad..82e9d7f8c2fa85b06be7f602c387c4558be6437e 100644
+--- a/demos/cellphone/lv_demo_cellphone_softkbd.c
++++ b/demos/cellphone/lv_demo_cellphone_softkbd.c
+@@ -182,6 +182,11 @@ void cellphone_softkbd_hide(void)
+     lv_anim_start(&a);
+ }
+ 
++void cellphone_softkbd_delete(void)
++{
++    if(s_kb) lv_obj_delete(s_kb);
++}
++
+ bool cellphone_softkbd_is_visible(void)
+ {
+     return s_kb != NULL && s_visible;
+@@ -372,6 +377,10 @@ void cellphone_softkbd_hide(void)
+ {
+ }
+ 
++void cellphone_softkbd_delete(void)
++{
++}
++
+ bool cellphone_softkbd_is_visible(void)
+ {
+     return false;
+diff --git a/demos/cellphone/lv_demo_cellphone_softkbd.h b/demos/cellphone/lv_demo_cellphone_softkbd.h
+index c4d3a5635985f4190e7cc26eed1da2aaa6cdab8a..20148a7ace9b720b95f9f9079c3a5af38c07f5ff 100644
+--- a/demos/cellphone/lv_demo_cellphone_softkbd.h
++++ b/demos/cellphone/lv_demo_cellphone_softkbd.h
+@@ -40,6 +40,12 @@ void cellphone_softkbd_show(lv_obj_t * host_parent, lv_obj_t * ta);
+  */
+ void cellphone_softkbd_hide(void);
+ 
++/**
++ * Delete the keyboard at once, without the slide-out. For a host screen that
++ * closes but is kept.
++ */
++void cellphone_softkbd_delete(void);
++
+ /**
+  * @return true while the keyboard is mounted and not animating out.
+  */
