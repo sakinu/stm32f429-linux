@@ -1,5 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Thu, 18 Jun 2026 03:38:59 +0800
+Subject: [PATCH] perf(cellphone): decode photos to RAM and drop UI animations
+
+- problem: visible JPEGs were decoded again from the SD card on every scroll
+  frame (about 0.4 fps)
+- viewer: decode each photo once into a 3-slot RGB565 ring, only while the
+  screen is idle; the grid keeps a small thumbnail cache
+- tjpgd: output RGB565 directly and use table-based Huffman; a 240x258 view
+  went from ~908 ms to ~782 ms
+- screen transitions are off by default and cellphone_anim_run() jumps to the
+  final state
+
+Main-repo: 5f2e640, 88dbcb8
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ demos/cellphone/lv_demo_cellphone.c       |   2 +-
+ demos/cellphone/lv_demo_cellphone_anim.c  |   8 +
+ demos/cellphone/lv_demo_cellphone_photo.c | 321 +++++++++++++++++-----
+ src/libs/tjpgd/lv_tjpgd.c                 |  20 +-
+ src/libs/tjpgd/tjpgd.c                    |  98 ++++---
+ src/libs/tjpgd/tjpgdcnf.h                 |   4 +-
+ 6 files changed, 328 insertions(+), 125 deletions(-)
+
 diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
-index 6eb7e2e..98b17d3 100644
+index 6eb7e2ef4d6b55185d852dcc95323ceeb7de9a16..98b17d365c4a7cd1b035047543274287883e2d97 100644
 --- a/demos/cellphone/lv_demo_cellphone.c
 +++ b/demos/cellphone/lv_demo_cellphone.c
 @@ -321,7 +321,7 @@ static lv_obj_t * s_overlay_host;
@@ -12,7 +37,7 @@ index 6eb7e2e..98b17d3 100644
  static uint32_t s_screen_event_hidden;
  
 diff --git a/demos/cellphone/lv_demo_cellphone_anim.c b/demos/cellphone/lv_demo_cellphone_anim.c
-index 912ab35..1132479 100644
+index 912ab355e3f81adf3b0bdfe0229d1ecc30d6dc0a..1132479c0921a2f726b77ef35321d1a2de64cc9e 100644
 --- a/demos/cellphone/lv_demo_cellphone_anim.c
 +++ b/demos/cellphone/lv_demo_cellphone_anim.c
 @@ -62,6 +62,14 @@ void cellphone_anim_run(lv_obj_t * obj, lv_anim_exec_xcb_t exec_cb,
@@ -31,7 +56,7 @@ index 912ab35..1132479 100644
      lv_anim_init(&a);
      lv_anim_set_var(&a, obj);
 diff --git a/demos/cellphone/lv_demo_cellphone_photo.c b/demos/cellphone/lv_demo_cellphone_photo.c
-index 583250e..4069e63 100644
+index 583250e86a77a5d12b9f02126d37589e212d6ccb..4069e637f17e81eb6f1ae02cee7ac863edef135d 100644
 --- a/demos/cellphone/lv_demo_cellphone_photo.c
 +++ b/demos/cellphone/lv_demo_cellphone_photo.c
 @@ -6,6 +6,7 @@
@@ -495,7 +520,7 @@ index 583250e..4069e63 100644
  
          if(show_caption) {
 diff --git a/src/libs/tjpgd/lv_tjpgd.c b/src/libs/tjpgd/lv_tjpgd.c
-index f8ec29b..d4cf6d0 100644
+index f8ec29b59ec9e3b3020ffd677664119d48e42f17..d4cf6d02f58a8467e19c14fb21ba14c91d0b4c99 100644
 --- a/src/libs/tjpgd/lv_tjpgd.c
 +++ b/src/libs/tjpgd/lv_tjpgd.c
 @@ -22,7 +22,7 @@
@@ -565,7 +590,7 @@ index f8ec29b..d4cf6d0 100644
  
      /* Process restart interval if enabled */
 diff --git a/src/libs/tjpgd/tjpgd.c b/src/libs/tjpgd/tjpgd.c
-index 7152adf..dcf79ee 100644
+index 7152adf175114b215c677f7a88993d68eb8cde9c..dcf79ee700f03d8a58b3c5416a4ba78df4929f8b 100644
 --- a/src/libs/tjpgd/tjpgd.c
 +++ b/src/libs/tjpgd/tjpgd.c
 @@ -34,6 +34,15 @@
@@ -698,7 +723,7 @@ index 7152adf..dcf79ee 100644
      /* Output the rectangular */
      if(outfunc) return  outfunc(jd, jd->workbuf, &rect) ? JDR_OK : JDR_INTR;
 diff --git a/src/libs/tjpgd/tjpgdcnf.h b/src/libs/tjpgd/tjpgdcnf.h
-index dc27d6a..fbf1915 100644
+index dc27d6a959b8fce85354ba55ce20d99641e6160f..fbf1915409ca20e3b5016f613a71783bf3bd9aee 100644
 --- a/src/libs/tjpgd/tjpgdcnf.h
 +++ b/src/libs/tjpgd/tjpgdcnf.h
 @@ -5,7 +5,7 @@

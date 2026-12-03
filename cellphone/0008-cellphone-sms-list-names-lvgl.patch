@@ -1,5 +1,19 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Thu, 3 Dec 2026 07:32:42 +0800
+Subject: [PATCH] fix(cellphone): show contact names in the message list
+
+- problem: the preview text squeezed the name to zero width
+- wrap the list row: name and time first, preview below
+
+Main-repo: 7a4e16d
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ demos/cellphone/lv_demo_cellphone_sms.c | 13 ++++++++-----
+ 1 file changed, 8 insertions(+), 5 deletions(-)
+
 diff --git a/demos/cellphone/lv_demo_cellphone_sms.c b/demos/cellphone/lv_demo_cellphone_sms.c
-index e436bf290..b38682043 100644
+index e436bf290ad73136fc609d1e8b5427d997af101d..b386820432775ef65d289f6e14471225468c41f8 100644
 --- a/demos/cellphone/lv_demo_cellphone_sms.c
 +++ b/demos/cellphone/lv_demo_cellphone_sms.c
 @@ -79,12 +79,20 @@ lv_obj_t * cellphone_sms_create(lv_obj_t * parent)

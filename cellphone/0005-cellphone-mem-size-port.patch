@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Sun, 6 Sep 2026 00:14:21 +0800
+Subject: [PATCH] perf(config): shrink LV_MEM_SIZE from 1 MB to 768 KB
+
+- the pool is static, so the 256 KB go back to the system
+
+Main-repo: 4d66971, 88dbcb8
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ lv_conf.defaults | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/lv_conf.defaults b/lv_conf.defaults
+index 65a2177a445b47b123827b66eef87cb5fe0416b6..eb0a45748f83325f86125ff927bcfe59df91f4e9 100644
+--- a/lv_conf.defaults
++++ b/lv_conf.defaults
+@@ -115,4 +115,4 @@ LV_USE_STDLIB_SPRINTF LV_STDLIB_CLIB
+ 
+ LV_USE_ANIM_TIME 0
+ 
+-LV_MEM_SIZE (1024 * 1024U)
++LV_MEM_SIZE (768 * 1024U)

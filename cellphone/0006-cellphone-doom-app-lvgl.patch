@@ -1,6 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Sun, 6 Sep 2026 00:14:21 +0800
+Subject: [PATCH] feat(cellphone): launch DOOM from the home screen
+
+- vfork doomdrm and wait for it to exit, then repaint the UI
+- drm: add drop/set master and release/rebuild buffers, so DOOM can own the
+  panel and use the SDRAM of LVGL's display buffers
+- drm: do a full modeset again after DOOM changed the CRTC
+- pass -nogui: I_Error's zenity popup goes through system(), which crashes on
+  FDPIC
+
+Main-repo: 4d66971, 88dbcb8, 202ac30
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ demos/cellphone/doom_icon.inc               | 83 +++++++++++++++++++++
+ demos/cellphone/lv_demo_cellphone.c         | 74 +++++++++++++++++-
+ include/lvgl/drivers/display/lv_linux_drm.h | 17 +++++
+ src/drivers/display/drm/lv_linux_drm.c      | 82 +++++++++++++++++++-
+ 4 files changed, 251 insertions(+), 5 deletions(-)
+ create mode 100644 demos/cellphone/doom_icon.inc
+
 diff --git a/demos/cellphone/doom_icon.inc b/demos/cellphone/doom_icon.inc
 new file mode 100644
-index 0000000..7dbf6f6
+index 0000000000000000000000000000000000000000..7dbf6f6aaa93f295dff99e6892aa6aea359880fb
 --- /dev/null
 +++ b/demos/cellphone/doom_icon.inc
 @@ -0,0 +1,83 @@
@@ -88,7 +110,7 @@ index 0000000..7dbf6f6
 +};
 +
 diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
-index 68c0015..0072d6d 100644
+index 68c00159df075671393ce2da15dbedd9ecc6af86..0072d6d8e7dc5cac29a51dee135f745b34c3b8e0 100644
 --- a/demos/cellphone/lv_demo_cellphone.c
 +++ b/demos/cellphone/lv_demo_cellphone.c
 @@ -14,6 +14,8 @@
@@ -187,7 +209,7 @@ index 68c0015..0072d6d 100644
  /** App registry -- order matches the home screen grid. */
  static const cellphone_app_entry_t s_apps[] = {
 diff --git a/include/lvgl/drivers/display/lv_linux_drm.h b/include/lvgl/drivers/display/lv_linux_drm.h
-index c55c2ac..883c5c1 100644
+index c55c2acd2804d5c85664776a64e1f2c50f3b99e1..883c5c1ee09b3cc065320ee5c9bd1d13400b72ad 100644
 --- a/include/lvgl/drivers/display/lv_linux_drm.h
 +++ b/include/lvgl/drivers/display/lv_linux_drm.h
 @@ -54,6 +54,23 @@ typedef size_t (*lv_linux_drm_select_mode_cb_t)(lv_display_t * disp,
@@ -215,7 +237,7 @@ index c55c2ac..883c5c1 100644
   * @brief Configure the DRM device file and connector for a display
   *
 diff --git a/src/drivers/display/drm/lv_linux_drm.c b/src/drivers/display/drm/lv_linux_drm.c
-index 0714cc3..cf2d3e7 100644
+index 0714cc3df2cc5b0b7565fdcfdbde40fa30925bcf..cf2d3e743ccf8e74aba4acb4d93835a4e380d30c 100644
 --- a/src/drivers/display/drm/lv_linux_drm.c
 +++ b/src/drivers/display/drm/lv_linux_drm.c
 @@ -75,6 +75,7 @@ typedef struct {

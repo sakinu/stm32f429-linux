@@ -1,5 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Sun, 6 Sep 2026 00:14:21 +0800
+Subject: [PATCH] perf(cellphone): swipe the home screen with cached page
+ bitmaps
+
+- problem: the procedural icons were drawn again while swiping
+- snapshot each page into an opaque RGB565 bitmap; show it while scrolling and
+  return to live icons once the scroll is quiet
+- free the bitmaps while an app covers home
+- fill the wallpaper with a flat color (CELLPHONE_FLAT_BG), which DMA2D can do
+
+Main-repo: 4d66971, 88dbcb8
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ demos/cellphone/lv_demo_cellphone.c        |   5 +
+ demos/cellphone/lv_demo_cellphone_common.h |   8 +
+ demos/cellphone/lv_demo_cellphone_home.c   | 325 +++++++++++++++++----
+ 3 files changed, 287 insertions(+), 51 deletions(-)
+
 diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
-index 98b17d3..c622958 100644
+index 98b17d365c4a7cd1b035047543274287883e2d97..c62295894a491f7349248c61926214368fa149a9 100644
 --- a/demos/cellphone/lv_demo_cellphone.c
 +++ b/demos/cellphone/lv_demo_cellphone.c
 @@ -708,7 +708,12 @@ void cellphone_screen_push(cellphone_screen_create_fn fn)
@@ -16,7 +36,7 @@ index 98b17d3..c622958 100644
      /*
       * Content area: sits between status bar and nav bar.
 diff --git a/demos/cellphone/lv_demo_cellphone_common.h b/demos/cellphone/lv_demo_cellphone_common.h
-index 2609148..081681d 100644
+index 26091486fb8415545b02f041bd421a1a986d092b..081681d50c13c97141bd898b4a0ef464e62f3cb2 100644
 --- a/demos/cellphone/lv_demo_cellphone_common.h
 +++ b/demos/cellphone/lv_demo_cellphone_common.h
 @@ -135,6 +135,14 @@ void cellphone_theme_set(uint32_t idx);
@@ -35,7 +55,7 @@ index 2609148..081681d 100644
  #define CELLPHONE_COLOR_TEXT         (cellphone_theme_active()->text)
  #define CELLPHONE_COLOR_TEXT_SEC     (cellphone_theme_active()->text_sec)
 diff --git a/demos/cellphone/lv_demo_cellphone_home.c b/demos/cellphone/lv_demo_cellphone_home.c
-index 4c4bb64..53d530e 100644
+index 4c4bb645ee28eeee2c280cdc0ea19e9c727dc450..53d530ef5de595f7e917257475c3c63bce97a988 100644
 --- a/demos/cellphone/lv_demo_cellphone_home.c
 +++ b/demos/cellphone/lv_demo_cellphone_home.c
 @@ -7,6 +7,7 @@

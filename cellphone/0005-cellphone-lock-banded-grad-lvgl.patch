@@ -1,17 +1,30 @@
-diff --git a/lv_conf.defaults b/lv_conf.defaults
-index 65a2177..eb0a457 100644
---- a/lv_conf.defaults
-+++ b/lv_conf.defaults
-@@ -115,4 +115,4 @@ LV_USE_STDLIB_SPRINTF LV_STDLIB_CLIB
- 
- LV_USE_ANIM_TIME 0
- 
--LV_MEM_SIZE (1024 * 1024U)
-+LV_MEM_SIZE (768 * 1024U)
-diff --git a/lvgl/demos/cellphone/lv_demo_cellphone.c b/lvgl/demos/cellphone/lv_demo_cellphone.c
-index c622958..68c0015 100644
---- a/lvgl/demos/cellphone/lv_demo_cellphone.c
-+++ b/lvgl/demos/cellphone/lv_demo_cellphone.c
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Sun, 6 Sep 2026 00:14:21 +0800
+Subject: [PATCH] perf(cellphone): draw the lock gradient as DMA2D fills, cut
+ home overdraw
+
+- problem: the lock gradient and home tile fills ran in software
+- lock: draw the vertical gradient as solid RGB565 bands, only those inside the
+  refresh area
+- home: set the tile radius to 0 so DMA2D takes the fill, skip the wallpaper
+  under an opaque page bitmap, and hide cached icons instead of making them
+  transparent
+- home: wait until the snap-back has parked before showing live icons
+
+Main-repo: 4d66971, 88dbcb8
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ demos/cellphone/lv_demo_cellphone.c        | 99 ++++++++++++++++++++++
+ demos/cellphone/lv_demo_cellphone_common.h | 11 +++
+ demos/cellphone/lv_demo_cellphone_home.c   | 35 +++++++-
+ demos/cellphone/lv_demo_cellphone_lock.c   |  7 +-
+ 4 files changed, 149 insertions(+), 3 deletions(-)
+
+diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
+index c62295894a491f7349248c61926214368fa149a9..68c00159df075671393ce2da15dbedd9ecc6af86 100644
+--- a/demos/cellphone/lv_demo_cellphone.c
++++ b/demos/cellphone/lv_demo_cellphone.c
 @@ -12,6 +12,7 @@
  #if LV_USE_DEMO_CELLPHONE
  
@@ -125,10 +138,10 @@ index c622958..68c0015 100644
  lv_obj_t * cellphone_obj_bar(lv_obj_t * parent, lv_color_t top, lv_color_t bot)
  {
      lv_obj_t * obj = cellphone_obj_bare(parent);
-diff --git a/lvgl/demos/cellphone/lv_demo_cellphone_common.h b/lvgl/demos/cellphone/lv_demo_cellphone_common.h
-index 081681d..57a1f65 100644
---- a/lvgl/demos/cellphone/lv_demo_cellphone_common.h
-+++ b/lvgl/demos/cellphone/lv_demo_cellphone_common.h
+diff --git a/demos/cellphone/lv_demo_cellphone_common.h b/demos/cellphone/lv_demo_cellphone_common.h
+index 081681d50c13c97141bd898b4a0ef464e62f3cb2..57a1f65a9e00baa4940b821d444d0e64cd8dc4f3 100644
+--- a/demos/cellphone/lv_demo_cellphone_common.h
++++ b/demos/cellphone/lv_demo_cellphone_common.h
 @@ -350,6 +350,17 @@ lv_obj_t * cellphone_obj_bar(lv_obj_t * parent, lv_color_t top, lv_color_t bot);
   */
  void cellphone_obj_paint_grad(lv_obj_t * obj, lv_color_t top, lv_color_t bot);
@@ -147,10 +160,10 @@ index 081681d..57a1f65 100644
  /**
   * Create a standard section header strip used across list/detail screens.
   * `title_align` controls how the title sits inside the bar (typically
-diff --git a/lvgl/demos/cellphone/lv_demo_cellphone_home.c b/lvgl/demos/cellphone/lv_demo_cellphone_home.c
-index 53d530e..a4858a3 100644
---- a/lvgl/demos/cellphone/lv_demo_cellphone_home.c
-+++ b/lvgl/demos/cellphone/lv_demo_cellphone_home.c
+diff --git a/demos/cellphone/lv_demo_cellphone_home.c b/demos/cellphone/lv_demo_cellphone_home.c
+index 53d530ef5de595f7e917257475c3c63bce97a988..a4858a325e6f943c3b15f300f426de5d7f5da194 100644
+--- a/demos/cellphone/lv_demo_cellphone_home.c
++++ b/demos/cellphone/lv_demo_cellphone_home.c
 @@ -155,6 +155,11 @@ lv_obj_t * cellphone_home_create(lv_obj_t * parent)
  #endif
          lv_obj_set_style_pad_all(tile, 0, 0);
@@ -214,10 +227,10 @@ index 53d530e..a4858a3 100644
      int32_t pg = home_active_page();
      home_page_show_cache((uint32_t)pg, false);
      s_live_page = pg;
-diff --git a/lvgl/demos/cellphone/lv_demo_cellphone_lock.c b/lvgl/demos/cellphone/lv_demo_cellphone_lock.c
-index d649787..9ecc5b5 100644
---- a/lvgl/demos/cellphone/lv_demo_cellphone_lock.c
-+++ b/lvgl/demos/cellphone/lv_demo_cellphone_lock.c
+diff --git a/demos/cellphone/lv_demo_cellphone_lock.c b/demos/cellphone/lv_demo_cellphone_lock.c
+index d64978733a8e44d62ec8e7a4ffad6618ffaf2770..9ecc5b5ac0d5c2f8e0e25978d564c6f67cb1f190 100644
+--- a/demos/cellphone/lv_demo_cellphone_lock.c
++++ b/demos/cellphone/lv_demo_cellphone_lock.c
 @@ -41,8 +41,11 @@ lv_obj_t * cellphone_lock_create(lv_obj_t * parent)
  
      /* Dark gradient background -- hardcoded so the lock screen remains a

@@ -1,4 +1,4 @@
-From 94d58245674a0cd7414fb6453f31b1e3186087b3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Chisheng Chen <johnny1001s000602@gmail.com>
 Date: Wed, 13 May 2026 18:28:07 +0800
 Subject: [PATCH] Enable dynamic linked tslib
@@ -8,7 +8,7 @@ Subject: [PATCH] Enable dynamic linked tslib
  1 file changed, 15 insertions(+), 10 deletions(-)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 525ece5..80d8dfd 100644
+index 525ece5703cce73e2f3c13102be2afea40e3b9f8..80d8dfdc4132b7abba629d7120f41d6a6a340f6a 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -90,18 +90,16 @@ if (CONFIG_LV_USE_EVDEV)
@@ -52,6 +52,3 @@ index 525ece5..80d8dfd 100644
  if(WERROR)
      target_compile_options(lvglsim PRIVATE -Werror)
      target_compile_options(lvgl PRIVATE -Werror)
--- 
-2.43.0
-

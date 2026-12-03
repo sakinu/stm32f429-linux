@@ -68,20 +68,24 @@ make initromfs
   patch。前提是至少完整建置過一次（`lv_port_linux/` 目錄跟 cmake cache 要存在）。
 
 - **改動已經定案，想確保下次乾淨建置（`make cellphone`）也會生效**：
-  必須把改動變成 patch，補進 `cellphone/000N-*.patch` 其中一個（或視情況新增一個
-  `0008-*.patch` 並在 `cellphone-build.sh` 的 `build_cellphone()` 裡加上對應
-  `patch -p1 < ../0008-xxx.patch` 那行）。因為：
+  lvgl 的改動在 `cellphone/lv_port_linux/lvgl/` 提交，其餘在 `cellphone/lv_port_linux/` 提交
+  （兩邊都在 `cellphone-patches` 分支），再匯出成 patch：
   ```sh
-  make cellphone
+  cd cellphone/lv_port_linux/lvgl
+  git add <檔案> && git commit -s       # 要併入既有改動時用 --amend 或 rebase
+  cd -
+  make cellphone-patches                # 更新 cellphone/*.patch
+  git add cellphone/*.patch && git commit -s
   ```
-  的行為是 **wipe 掉整個 `cellphone/lv_port_linux/`、重新 clone 上游 `cellphone`
-  分支、依序重套 `0001`~`0008`**，任何只存在於工作目錄、沒進 patch 的修改都會
-  被丟掉。
+  一個 commit 對應一個 patch。message 寫原本的問題、做法和實測結果，不要只寫改了什麼。
+  既有的 commit 保留原檔名（依順序對應），新 commit 自動取下一個編號。在中間插入或調換 commit
+  會讓後面的內容與檔名錯位，需要自己改名；刪掉 commit 時要先刪對應的 patch。
 
-  產生 patch 的方式：在 `lv_port_linux/` 裡對照修改前後 `diff`（或用
-  `git diff` / `git format-patch`，如果那個目錄當下是 git 狀態），依照
-  patch 是套用在 repo 根目錄下（`patch -p1 <`，即 `cellphone/lv_port_linux/`
-  為 base）還是 `lvgl/` 子目錄下（`patch -p1 -d lvgl <`），選對應的路徑寫。
+  `make cellphone` 會 **刪掉整個 `lv_port_linux/`、重新 clone，再用 `git am` 把 patch 重建成
+  commit**，所以 commit 紀錄會一起回來，hash 也固定。如果目錄裡有未提交、未匯出的改動，
+  或有獨立 commit 的其他分支、stash，它會停下來；確定要丟棄時用 `make cellphone FORCE=1`。
+  `cellphone/cellphone-build.sh check` 可以單獨檢查。套用 `profiling` 的計時程式後目錄會有未提交
+  改動，先 `profiling.sh remove` 再完整建置。
 
 之後任何一種都要跟著跑 `make rootfs-ext2`（見第 6 點）才會把新的 `lvglsim`
 打包進 SD 卡 image。

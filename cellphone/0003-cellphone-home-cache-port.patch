@@ -1,5 +1,18 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Sun, 6 Sep 2026 00:14:21 +0800
+Subject: [PATCH] feat(config): enable LV_USE_SNAPSHOT
+
+- the home screen caches each icon page to a bitmap with lv_snapshot
+
+Main-repo: 4d66971, 88dbcb8
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ lv_conf.defaults | 2 ++
+ 1 file changed, 2 insertions(+)
+
 diff --git a/lv_conf.defaults b/lv_conf.defaults
-index 3b83624..65a2177 100644
+index 3b83624909cbdfd8c7763ae2dc0d3ddc1a01bfcc..65a2177a445b47b123827b66eef87cb5fe0416b6 100644
 --- a/lv_conf.defaults
 +++ b/lv_conf.defaults
 @@ -12,6 +12,8 @@ LV_DEMO_CELLPHONE_FONT_CACHE_NORMAL 1536

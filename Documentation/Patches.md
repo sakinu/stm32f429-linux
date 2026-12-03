@@ -15,13 +15,13 @@
 |---|---|---|---|
 | 主 repo | `.` | `sakinu/stm32f429-linux`（README 指上游 `rota1001/stm32f429-linux`） | 直接 commit，並收納全部 patch 檔 |
 | doomgeneric | `doomgeneric/` | `sakinu/doomgeneric` | 每個 commit **同時加一個** `NNNN-*.patch` |
-| lv_port_linux | `cellphone/lv_port_linux/` | `rota1001/lv_port_linux`（上游，無推送權） | 工作目錄未提交的修改 → `cellphone/*-port.patch` |
-| lvgl | `…/lv_port_linux/lvgl/` | submodule，branch `stm32f429` | 同上 → `cellphone/*-lvgl.patch` |
+| lv_port_linux | `cellphone/lv_port_linux/` | `rota1001/lv_port_linux`（上游，無推送權） | 分支 `cellphone-patches` 的 commit → `cellphone/` 的 `0001` 與 `*-port.patch` |
+| lvgl | `…/lv_port_linux/lvgl/` | submodule，branch `stm32f429` | 分支 `cellphone-patches` 的 commit → `cellphone/*-lvgl.patch` |
 | tslib | `cellphone/tslib/` | clone | 無 patch，只供建置連結 |
 | buildroot | `buildroot-2026.02/` | tar.xz，**非 git** | `patches/buildroot/` |
 
-主 repo 追蹤 56 個 patch 檔：`patches/linux/` 21、`patches/musl/` 17、
-`patches/buildroot/` 11、`patches/afboot-stm32/` 1、`cellphone/` 6。`doomgeneric/*.patch` 不在主 repo 裡，它們
+主 repo 追蹤 59 個 patch 檔：`patches/linux/` 21、`patches/musl/` 17、
+`patches/buildroot/` 11、`patches/afboot-stm32/` 1、`cellphone/` 9。`doomgeneric/*.patch` 不在主 repo 裡，它們
 屬於那個獨立 repo。
 
 ## 五種 patch 產生方式
@@ -80,11 +80,9 @@ kernel fails ...
 只有 `Subject:` + 說明文字 + `---` + diff，沒有 From/SHA/Date。純手寫，說明本身就是
 patch 的主要價值（記錄為什麼需要它）。
 
-### 5. `cellphone/`（6 個）與 `doomgeneric/`（6 個）— 純 `git diff`
+### 5. `doomgeneric/`（6 個）與 `cellphone/`（9 個）
 
-完全沒有 header，第一行就是 `diff --git`。
-
-**doomgeneric** 的規則最明確：每個 commit 在改原始碼的同時，新增一個等於
+**doomgeneric** 是純 `git diff`，沒有 header，第一行就是 `diff --git`。規則：每個 commit 在改原始碼的同時，新增一個等於
 `git diff <commit>~1 <commit> -- doomgeneric/` 的 patch 檔。
 
 ```
@@ -93,10 +91,12 @@ patch 的主要價值（記錄為什麼需要它）。
          doomgeneric/r_draw.h                          |   3 +
 ```
 
-**cellphone** 的兩種後綴對應套用位置，不是對應內容主題：
+**cellphone** 是 `git format-patch` 格式，由 `make cellphone-patches` 匯出，建置時用 `git am`
+重建成 commit。每個改動的意義寫在 commit message，`Main-repo:` 那行指回主 repo 的原始 commit。
+後綴對應 commit 所在的 repo，不是對應內容主題：
 
-- `*-port.patch` → 從 `lv_port_linux/` 根目錄套用
-- `*-lvgl.patch` → 從 `lvgl/` 子模組套用（`patch -p1 -d lvgl`）
+- `*-port.patch`（和 `0001`）→ `lv_port_linux/`
+- `*-lvgl.patch` → `lvgl/` 子模組
 
 同一個功能常常同時需要兩個檔（例如 `0003`+`0004` 是 home-cache 的 port 與 lvgl 兩
 半）。
@@ -111,7 +111,7 @@ patch 的主要價值（記錄為什麼需要它）。
 | buildroot 本體 | `fetch.sh` 用 `patch -p1` 迴圈直接打進解壓後的樹（buildroot 不是 package，沒有自動機制） |
 | linux、afboot-stm32 | `fetch.sh` 複製到 `board/…/stm32f429-disco/patches/<pkg>/`，由 `BR2_GLOBAL_PATCH_DIR` 自動套用 |
 | musl | `fetch.sh` 複製到 `package/musl/`，走 buildroot 的 per-package patch 慣例 |
-| cellphone | `cellphone-build.sh` 明確呼叫 `patch -p1`，`-lvgl` 那些多一個 `-d lvgl` |
+| cellphone | `cellphone-build.sh` 用 `git am` 套到 `lv_port_linux/` 與 `lvgl/` 的 `cellphone-patches` 分支 |
 | **doomgeneric** | **不套用**。`doom-build.sh` 直接編譯 `doomgeneric/doomgeneric/` 工作目錄 |
 
 `fetch.sh` 同時也把四份設定檔複製進 buildroot：
@@ -187,7 +187,7 @@ steps:
 | 目錄 | 機制 | 更新方式 |
 |---|---|---|
 | `doomgeneric/` | git submodule | 見上面第 3 點 |
-| `cellphone/lv_port_linux/` | `cellphone-build.sh` 的 `LV_PORT_COMMIT` | 改 commit，確認 6 個 patch 仍套得上 |
+| `cellphone/lv_port_linux/` | `cellphone-build.sh` 的 `LV_PORT_COMMIT` | 改 commit，確認 9 個 patch 仍套得上 |
 | `cellphone/tslib/` | `cellphone-build.sh` 的 `TSLIB_COMMIT` | 改 commit，刪掉 `cellphone/build/lib/libts.so.0` 後重建 |
 
 後兩個不用 submodule，因為 build script 會刪掉重新 clone 並套 patch，和 submodule 衝突。
@@ -201,7 +201,7 @@ steps:
 | buildroot | 同上，但在 buildroot 的 git clone 裡做；注意 `[PATCH N/M]` 的 M 會是該批數量 |
 | musl | 多為外部匯入；自製的話沿用相同 header 格式並接 `0024` 往下編 |
 | afboot-stm32 | 手寫 `Subject:` + 說明 + `---` + diff |
-| lv_port_linux / lvgl | 在工作目錄改好 → `git diff` 導出 → 依套用位置命名 `*-port` / `*-lvgl` |
+| lv_port_linux / lvgl | 在各自的 repo 提交 → `make cellphone-patches`（見 `WorkFlow.md` 第 3 點） |
 | doomgeneric | 在 `doomgeneric/` repo 改好 → `git diff HEAD~1 HEAD -- doomgeneric/` → 與原始碼同一個 commit 一起提交 |
 
 > doomgeneric 的 `.gitignore` 含有 `doomgeneric` 這一行，所以要用

@@ -20,6 +20,10 @@ cellphone:
 cellphone-rebuild:
 	cellphone/cellphone-build.sh rebuild
 
+# Export the commits in lv_port_linux/ and its lvgl/ to cellphone/*.patch.
+cellphone-patches:
+	cellphone/cellphone-build.sh patches
+
 # --- DOOM (doomgeneric) DRM build ---
 # Build logic + source set live in doomgeneric/doom-build.sh (mirrors
 # cellphone-build.sh). doom1.wad is the shareware IWAD shipped in the source
@@ -116,4 +120,4 @@ linux-menuconfig:
 flash:
 	$(BUILDROOT_DIR)/board/stmicroelectronics/stm32f429-disco/flash.sh $(BUILDROOT_DIR)/output stm32f429discovery
 
-.PHONY: fetch defconfig build linux-rebuild flash cellphone cellphone-rebuild doom doom-rebuild rootfs-ext2 sdcard
+.PHONY: fetch defconfig build linux-rebuild flash cellphone cellphone-rebuild cellphone-patches doom doom-rebuild rootfs-ext2 sdcard

@@ -1,5 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Thu, 3 Dec 2026 20:21:58 +0800
+Subject: [PATCH] feat(cellphone): switch themes through shared styles
+
+- problem: widgets kept their own copy of the theme colors, so a theme switch
+  deleted and rebuilt the whole widget tree
+- add lv_demo_cellphone_style.c: shared styles for background, foreground,
+  border and font roles; every screen that follows the theme uses them
+- refresh_theme() only updates the styles and redraws; the screen state
+  capture/restore is gone and the home bitmaps are rebuilt
+- invalidate once per switch: each invalidation walks the whole tree for
+  blurred widgets
+- drop the home cache on delete, fixing a stale-tile crash on theme refresh
+- board, touch injection included: 6.85 s with rebuild, 4.06 s in place,
+  2.29 s with a single invalidation; swipe unchanged, no heap growth
+
+Main-repo: 31af9ac, c92e8d4, 3f36e4a, 0019688, 8385dcc
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ demos/cellphone/lv_demo_cellphone.c           | 221 +++---------------
+ demos/cellphone/lv_demo_cellphone.h           |   5 +-
+ demos/cellphone/lv_demo_cellphone_calc.c      |  13 +-
+ demos/cellphone/lv_demo_cellphone_calllog.c   |  31 +--
+ demos/cellphone/lv_demo_cellphone_contacts.c  |  79 ++++---
+ demos/cellphone/lv_demo_cellphone_dialer.c    |  52 ++---
+ demos/cellphone/lv_demo_cellphone_game.c      |  61 +----
+ demos/cellphone/lv_demo_cellphone_game.h      |   4 -
+ demos/cellphone/lv_demo_cellphone_home.c      |  96 ++++----
+ demos/cellphone/lv_demo_cellphone_home.h      |   5 +-
+ demos/cellphone/lv_demo_cellphone_lock.c      |   7 +-
+ demos/cellphone/lv_demo_cellphone_music.c     |  37 +--
+ demos/cellphone/lv_demo_cellphone_navbar.c    |  19 +-
+ demos/cellphone/lv_demo_cellphone_photo.c     |  23 +-
+ demos/cellphone/lv_demo_cellphone_settings.c  | 162 +++----------
+ demos/cellphone/lv_demo_cellphone_settings.h  |   2 -
+ demos/cellphone/lv_demo_cellphone_skin.c      |   4 +-
+ demos/cellphone/lv_demo_cellphone_sms.c       |  49 ++--
+ demos/cellphone/lv_demo_cellphone_softkbd.c   |  18 +-
+ demos/cellphone/lv_demo_cellphone_statusbar.c |   7 +-
+ demos/cellphone/lv_demo_cellphone_style.c     | 155 ++++++++++++
+ demos/cellphone/lv_demo_cellphone_style.h     | 108 +++++++++
+ 22 files changed, 551 insertions(+), 607 deletions(-)
+ create mode 100644 demos/cellphone/lv_demo_cellphone_style.c
+ create mode 100644 demos/cellphone/lv_demo_cellphone_style.h
+
 diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
-index 0072d6d8e..eab818e9b 100644
+index 0072d6d8e7dc5cac29a51dee135f745b34c3b8e0..eab818e9bb30b0bbdcc2a944de44ccadf966f98c 100644
 --- a/demos/cellphone/lv_demo_cellphone.c
 +++ b/demos/cellphone/lv_demo_cellphone.c
 @@ -12,6 +12,7 @@
@@ -376,7 +422,7 @@ index 0072d6d8e..eab818e9b 100644
  
      uint32_t child_count = lv_obj_get_child_count(obj);
 diff --git a/demos/cellphone/lv_demo_cellphone.h b/demos/cellphone/lv_demo_cellphone.h
-index 4b2230605..7c039ca40 100644
+index 4b22306054d4d0436e519ccbbdcf93489adb40c9..7c039ca408b2e86537d0b0af9062792c72051721 100644
 --- a/demos/cellphone/lv_demo_cellphone.h
 +++ b/demos/cellphone/lv_demo_cellphone.h
 @@ -43,9 +43,8 @@ void lv_demo_cellphone_with_args(const lv_demo_args_t * args);
@@ -392,7 +438,7 @@ index 4b2230605..7c039ca40 100644
  void lv_demo_cellphone_refresh_theme(void);
  
 diff --git a/demos/cellphone/lv_demo_cellphone_calc.c b/demos/cellphone/lv_demo_cellphone_calc.c
-index 27d0e12a6..33d182f92 100644
+index 27d0e12a6ee2459245c28202ad9d75fed18b4244..33d182f922f65e1fab7e832bddd93a91b2d267ff 100644
 --- a/demos/cellphone/lv_demo_cellphone_calc.c
 +++ b/demos/cellphone/lv_demo_cellphone_calc.c
 @@ -6,6 +6,7 @@
@@ -442,7 +488,7 @@ index 27d0e12a6..33d182f92 100644
      lv_obj_set_style_text_color(lbl, lv_color_white(), LV_STATE_PRESSED);
  
 diff --git a/demos/cellphone/lv_demo_cellphone_calllog.c b/demos/cellphone/lv_demo_cellphone_calllog.c
-index f88eff661..a5925a939 100644
+index f88eff6619296f32c10d5c9614e7d787798b1b08..a5925a939792e522afb92cd0830d38fc719b097e 100644
 --- a/demos/cellphone/lv_demo_cellphone_calllog.c
 +++ b/demos/cellphone/lv_demo_cellphone_calllog.c
 @@ -7,6 +7,7 @@
@@ -519,7 +565,7 @@ index f88eff661..a5925a939 100644
      lv_obj_set_width(time_lbl, lv_pct(100));
  
 diff --git a/demos/cellphone/lv_demo_cellphone_contacts.c b/demos/cellphone/lv_demo_cellphone_contacts.c
-index 4c4f4709d..dc89abacf 100644
+index 4c4f4709d264de82378b293be2a0e139dec7e529..dc89abacfb3da3df9bd3a11f0375b2ccf1240945 100644
 --- a/demos/cellphone/lv_demo_cellphone_contacts.c
 +++ b/demos/cellphone/lv_demo_cellphone_contacts.c
 @@ -8,6 +8,7 @@
@@ -721,7 +767,7 @@ index 4c4f4709d..dc89abacf 100644
      return parent;
  }
 diff --git a/demos/cellphone/lv_demo_cellphone_dialer.c b/demos/cellphone/lv_demo_cellphone_dialer.c
-index c228cfd09..5ab995b8a 100644
+index c228cfd09bb4478e75baf6f1135c5141714b2a9a..5ab995b8aa318ae8c5ed5c13a9b600b744e610aa 100644
 --- a/demos/cellphone/lv_demo_cellphone_dialer.c
 +++ b/demos/cellphone/lv_demo_cellphone_dialer.c
 @@ -5,6 +5,7 @@
@@ -865,7 +911,7 @@ index c228cfd09..5ab995b8a 100644
      lv_obj_align(btn_end, LV_ALIGN_BOTTOM_MID, 0, -12);
      lv_obj_set_style_radius(btn_end, 18, 0);
 diff --git a/demos/cellphone/lv_demo_cellphone_game.c b/demos/cellphone/lv_demo_cellphone_game.c
-index 4d021339a..2ac2f96c3 100644
+index 4d021339a7d63e37246dc356deab9aeca45586e0..2ac2f96c3e2dd319d607958f2b252bf640ce7b7f 100644
 --- a/demos/cellphone/lv_demo_cellphone_game.c
 +++ b/demos/cellphone/lv_demo_cellphone_game.c
 @@ -5,6 +5,7 @@
@@ -965,7 +1011,7 @@ index 4d021339a..2ac2f96c3 100644
  
      lv_obj_t * screen = lv_obj_get_parent(parent);
 diff --git a/demos/cellphone/lv_demo_cellphone_game.h b/demos/cellphone/lv_demo_cellphone_game.h
-index b2079731e..1ea94305f 100644
+index b2079731ef7ac6d17367edc9ac549db3ee9ddf1e..1ea94305f9ef86e7593d71fe779b6c85b7bc6c4c 100644
 --- a/demos/cellphone/lv_demo_cellphone_game.h
 +++ b/demos/cellphone/lv_demo_cellphone_game.h
 @@ -13,13 +13,9 @@ extern "C" {
@@ -983,7 +1029,7 @@ index b2079731e..1ea94305f 100644
  #endif
  
 diff --git a/demos/cellphone/lv_demo_cellphone_home.c b/demos/cellphone/lv_demo_cellphone_home.c
-index a4858a325..34d1afe81 100644
+index a4858a325e6f943c3b15f300f426de5d7f5da194..34d1afe8148546ce6a195f78eb6c43b9f706ddbf 100644
 --- a/demos/cellphone/lv_demo_cellphone_home.c
 +++ b/demos/cellphone/lv_demo_cellphone_home.c
 @@ -6,6 +6,7 @@
@@ -1187,7 +1233,7 @@ index a4858a325..34d1afe81 100644
  }
  
 diff --git a/demos/cellphone/lv_demo_cellphone_home.h b/demos/cellphone/lv_demo_cellphone_home.h
-index e68cc4ee3..73e57074b 100644
+index e68cc4ee30eb1ae3d4da6563539070deb1dc8dab..73e57074bdb1f5caa46d51ef4a857d9f8d66a761 100644
 --- a/demos/cellphone/lv_demo_cellphone_home.h
 +++ b/demos/cellphone/lv_demo_cellphone_home.h
 @@ -17,8 +17,9 @@ extern "C" {
@@ -1203,7 +1249,7 @@ index e68cc4ee3..73e57074b 100644
  /* Procedural icon glyphs for apps the bundled FA5 subset can't cover.
   * Each paints a white silhouette inside `plate`, mixing `accent` for
 diff --git a/demos/cellphone/lv_demo_cellphone_lock.c b/demos/cellphone/lv_demo_cellphone_lock.c
-index 9ecc5b5ac..c69444c3a 100644
+index 9ecc5b5ac0d5c2f8e0e25978d564c6f67cb1f190..c69444c3abce9640b87e9148847a859698c6bcce 100644
 --- a/demos/cellphone/lv_demo_cellphone_lock.c
 +++ b/demos/cellphone/lv_demo_cellphone_lock.c
 @@ -6,6 +6,7 @@
@@ -1230,7 +1276,7 @@ index 9ecc5b5ac..c69444c3a 100644
  
      lv_obj_add_event_cb(slider, slider_event_cb, LV_EVENT_ALL, NULL);
 diff --git a/demos/cellphone/lv_demo_cellphone_music.c b/demos/cellphone/lv_demo_cellphone_music.c
-index b42b066c4..c9e65c83e 100644
+index b42b066c45e4eb4e5a7f86ad361fdb11da200b5c..c9e65c83e98bb7d1cb2609d7d48fe17f9a3e8b73 100644
 --- a/demos/cellphone/lv_demo_cellphone_music.c
 +++ b/demos/cellphone/lv_demo_cellphone_music.c
 @@ -11,6 +11,7 @@
@@ -1331,7 +1377,7 @@ index b42b066c4..c9e65c83e 100644
      /* control buttons row */
      lv_obj_t * ctrl_row = cellphone_obj_bare(parent);
 diff --git a/demos/cellphone/lv_demo_cellphone_navbar.c b/demos/cellphone/lv_demo_cellphone_navbar.c
-index 792219c42..a7e22016d 100644
+index 792219c42e07c0bf3d9a8addbe6a846e82099bd0..a7e22016d34060db88aa84e759e42823673e1fd8 100644
 --- a/demos/cellphone/lv_demo_cellphone_navbar.c
 +++ b/demos/cellphone/lv_demo_cellphone_navbar.c
 @@ -12,6 +12,7 @@
@@ -1384,7 +1430,7 @@ index 792219c42..a7e22016d 100644
      lv_obj_set_size(bar, CELLPHONE_HOR_RES, CELLPHONE_NAVBAR_H);
      lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
 diff --git a/demos/cellphone/lv_demo_cellphone_photo.c b/demos/cellphone/lv_demo_cellphone_photo.c
-index 4069e637f..b627afb71 100644
+index 4069e637f17e81eb6f1ae02cee7ac863edef135d..b627afb71c45f518f9b490f0cbb9b206b44a457b 100644
 --- a/demos/cellphone/lv_demo_cellphone_photo.c
 +++ b/demos/cellphone/lv_demo_cellphone_photo.c
 @@ -6,6 +6,7 @@
@@ -1451,7 +1497,7 @@ index 4069e637f..b627afb71 100644
      lv_obj_align(body_lbl, LV_ALIGN_TOP_LEFT, 0, 28);
  }
 diff --git a/demos/cellphone/lv_demo_cellphone_settings.c b/demos/cellphone/lv_demo_cellphone_settings.c
-index 9614a29b2..66f119591 100644
+index 9614a29b2ebca1f1aa214c4ef67e43245dcb5b4a..66f119591ccaca01085ec7cb704b6596d96235a8 100644
 --- a/demos/cellphone/lv_demo_cellphone_settings.c
 +++ b/demos/cellphone/lv_demo_cellphone_settings.c
 @@ -6,6 +6,7 @@
@@ -1778,7 +1824,7 @@ index 9614a29b2..66f119591 100644
  
  #if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
 diff --git a/demos/cellphone/lv_demo_cellphone_settings.h b/demos/cellphone/lv_demo_cellphone_settings.h
-index 2b820fa62..e7104b3d3 100644
+index 2b820fa6205b7239ab8f54257363b22adf937993..e7104b3d3e85201a44d6519a2f16eadfaa57e2fc 100644
 --- a/demos/cellphone/lv_demo_cellphone_settings.h
 +++ b/demos/cellphone/lv_demo_cellphone_settings.h
 @@ -14,8 +14,6 @@ extern "C" {
@@ -1791,7 +1837,7 @@ index 2b820fa62..e7104b3d3 100644
  #endif
  #ifdef __cplusplus
 diff --git a/demos/cellphone/lv_demo_cellphone_skin.c b/demos/cellphone/lv_demo_cellphone_skin.c
-index 652510039..cd4bfbdae 100644
+index 652510039d0e0a5d3a74a718d83b29c53884e777..cd4bfbdae489f2739b3c2c8fb5a55a830a4f0417 100644
 --- a/demos/cellphone/lv_demo_cellphone_skin.c
 +++ b/demos/cellphone/lv_demo_cellphone_skin.c
 @@ -10,6 +10,7 @@
@@ -1813,7 +1859,7 @@ index 652510039..cd4bfbdae 100644
      /* Tint overlay: semi-transparent layer on top of LCD for
       * display color simulation. Starts transparent (no tint). */
 diff --git a/demos/cellphone/lv_demo_cellphone_sms.c b/demos/cellphone/lv_demo_cellphone_sms.c
-index b0ef25c0d..e436bf290 100644
+index b0ef25c0db335b61554cd7d29bfdfe157e06884a..e436bf290ad73136fc609d1e8b5427d997af101d 100644
 --- a/demos/cellphone/lv_demo_cellphone_sms.c
 +++ b/demos/cellphone/lv_demo_cellphone_sms.c
 @@ -8,6 +8,7 @@
@@ -1952,7 +1998,7 @@ index b0ef25c0d..e436bf290 100644
                      is_sent ? LV_ALIGN_OUT_BOTTOM_RIGHT : LV_ALIGN_OUT_BOTTOM_LEFT, 0, 2);
  }
 diff --git a/demos/cellphone/lv_demo_cellphone_softkbd.c b/demos/cellphone/lv_demo_cellphone_softkbd.c
-index ad8c27ca1..dd4170511 100644
+index ad8c27ca1c60b99c52a944ecfca3cf8bca17bda4..dd417051157e9c7399257ec98916b36992f8fbad 100644
 --- a/demos/cellphone/lv_demo_cellphone_softkbd.c
 +++ b/demos/cellphone/lv_demo_cellphone_softkbd.c
 @@ -8,6 +8,7 @@
@@ -2013,7 +2059,7 @@ index ad8c27ca1..dd4170511 100644
  }
  
 diff --git a/demos/cellphone/lv_demo_cellphone_statusbar.c b/demos/cellphone/lv_demo_cellphone_statusbar.c
-index fb5e6cd60..b77ef6b11 100644
+index fb5e6cd6013341152d814e1d3ac67f1fdcee7111..b77ef6b1103e9bf0097e0fef29c67fa956c93e10 100644
 --- a/demos/cellphone/lv_demo_cellphone_statusbar.c
 +++ b/demos/cellphone/lv_demo_cellphone_statusbar.c
 @@ -5,6 +5,7 @@
@@ -2046,7 +2092,7 @@ index fb5e6cd60..b77ef6b11 100644
      /* Timer to update clock once per minute */
 diff --git a/demos/cellphone/lv_demo_cellphone_style.c b/demos/cellphone/lv_demo_cellphone_style.c
 new file mode 100644
-index 000000000..dc4299608
+index 0000000000000000000000000000000000000000..dc42996084b252be1e72e1ada418b018c2e1b22f
 --- /dev/null
 +++ b/demos/cellphone/lv_demo_cellphone_style.c
 @@ -0,0 +1,155 @@
@@ -2207,7 +2253,7 @@ index 000000000..dc4299608
 +#endif /* LV_USE_DEMO_CELLPHONE */
 diff --git a/demos/cellphone/lv_demo_cellphone_style.h b/demos/cellphone/lv_demo_cellphone_style.h
 new file mode 100644
-index 000000000..b5bc8b533
+index 0000000000000000000000000000000000000000..b5bc8b5338aa596166955838711fb801e02c2dfc
 --- /dev/null
 +++ b/demos/cellphone/lv_demo_cellphone_style.h
 @@ -0,0 +1,108 @@
