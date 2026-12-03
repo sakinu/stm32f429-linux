@@ -1,5 +1,5 @@
 diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
-index 0072d6d8e..14db83599 100644
+index 0072d6d8e..7d1254fe9 100644
 --- a/demos/cellphone/lv_demo_cellphone.c
 +++ b/demos/cellphone/lv_demo_cellphone.c
 @@ -12,6 +12,7 @@
@@ -10,7 +10,52 @@ index 0072d6d8e..14db83599 100644
  #include "../../src/draw/lv_draw_private.h"  /* layer->_clip_area in the banded-gradient draw cb */
  #include <time.h>
  #include <unistd.h>      /* vfork / execl / _exit for the DOOM app */
-@@ -329,8 +330,6 @@ static uint32_t s_screen_event_shown;
+@@ -42,18 +43,6 @@
+ #define IDLE_LOCK_TIMEOUT_MS  30000
+ #define IDLE_POLL_PERIOD_MS   1000
+ 
+-/**********************
+- *      TYPEDEFS
+- **********************/
+-typedef struct {
+-    uint32_t screen_state;
+-    lv_coord_t scroll_x;
+-    lv_coord_t scroll_y;
+-    uint8_t game_state[CELLPHONE_GAME_REFRESH_STATE_SIZE];
+-    bool has_scroll;
+-    bool has_game_state;
+-} screen_refresh_state_t;
+-
+ /**********************
+  *  THEME + MOTION DATA
+  **********************/
+@@ -286,10 +275,8 @@ const cellphone_motion_preset_t CELLPHONE_MOTION_QUICK      = { 120, 110, lv_ani
+  **********************/
+ static void create_demo(lv_obj_t * parent,
+                         const cellphone_screen_create_fn * initial_stack,
+-                        const screen_refresh_state_t * initial_states,
+                         uint32_t initial_depth);
+ static void create_stack_sequence(const cellphone_screen_create_fn * fns,
+-                                  const screen_refresh_state_t * states,
+                                   uint32_t depth);
+ static void create_hosts(lv_obj_t * host_parent);
+ static void apply_pressed_feedback_recursive(lv_obj_t * obj);
+@@ -299,13 +286,7 @@ static void screen_delete_timer_cb(lv_timer_t * timer);
+     static void prepare_skin_parent(lv_obj_t * parent);
+ #endif
+ static void idle_timer_cb(lv_timer_t * timer);
+-static screen_refresh_state_t screen_refresh_state_capture(cellphone_screen_create_fn fn,
+-                                                           lv_obj_t * screen);
+-static void screen_refresh_state_restore(cellphone_screen_create_fn fn,
+-                                         lv_obj_t * screen,
+-                                         const screen_refresh_state_t * state);
+-static bool screen_create_fn_is_game(cellphone_screen_create_fn fn);
+-static lv_obj_t * screen_find_scrollable(lv_obj_t * root);
++
+ 
+ /**********************
+  *  STATIC VARIABLES
+@@ -329,8 +310,6 @@ static uint32_t s_screen_event_shown;
  static uint32_t s_screen_event_hidden;
  
  /** Global pressed-feedback style: darken interactive widgets on touch. */
@@ -19,7 +64,7 @@ index 0072d6d8e..14db83599 100644
  
  /* Modern phone-UI palette: flat saturated tones tuned for white glyphs
   * (Tailwind 500-tier) so the icon grid reads cleanly on both Olive and
-@@ -537,6 +536,10 @@ static void demo_default_theme_sync(void)
+@@ -537,12 +516,17 @@ static void demo_default_theme_sync(void)
  {
  #if LV_USE_FONT_VEC
      vec_fonts_init();
@@ -30,7 +75,87 @@ index 0072d6d8e..14db83599 100644
      if(!s_vec_fonts_ready) {
          /* Init failed (allocator). Don't hand a NULL-callback font to the
           * theme: that would crash on the first paint via the fallback
-@@ -825,8 +828,8 @@ lv_obj_t * cellphone_section_header(lv_obj_t * parent, const char * title,
+          * walk in lv_font_get_glyph_dsc_fmt. Leaving the theme on its
+          * existing font keeps the system alive (text renders via the
+          * zero-glyph stub) so a higher level can recover. */
++        lv_obj_report_style_change(NULL);
+         return;
+     }
+ 
+@@ -598,7 +582,7 @@ void lv_demo_cellphone_with_args(const lv_demo_args_t * args)
+     s_stack_host = NULL;
+     s_overlay_host = NULL;
+     create_demo(args->parent ? args->parent : lv_screen_active(),
+-                boot_stack, NULL, 2);
++                boot_stack, 2);
+ }
+ 
+ void lv_demo_cellphone_rebuild(void)
+@@ -617,56 +601,16 @@ void lv_demo_cellphone_rebuild(void)
+ 
+ void lv_demo_cellphone_refresh_theme(void)
+ {
+-    lv_demo_args_t args;
+-    cellphone_screen_create_fn stack_fns[CELLPHONE_SCREEN_STACK_DEPTH];
+-    screen_refresh_state_t stack_states[CELLPHONE_SCREEN_STACK_DEPTH];
+-    uint32_t depth = 0;
+-    static const cellphone_screen_create_fn boot_stack[] = {
+-        cellphone_home_create,
+-        cellphone_lock_create
+-    };
+-
+-    if(s_demo_args_valid) {
+-        args = s_demo_args;
+-    }
+-    else {
+-        lv_demo_args_init(&args);
+-    }
+-
+-    if(s_stack_top >= 0) {
+-        depth = (uint32_t)(s_stack_top + 1);
+-        if(depth > CELLPHONE_SCREEN_STACK_DEPTH) depth = CELLPHONE_SCREEN_STACK_DEPTH;
+-        for(uint32_t i = 0; i < depth; i++) {
+-            stack_fns[i] = s_stack[i].create_fn;
+-            stack_states[i] = screen_refresh_state_capture(s_stack[i].create_fn,
+-                                                           s_stack[i].screen);
+-        }
++    if(!s_root || !lv_obj_is_valid(s_root)) {
++        lv_demo_cellphone_rebuild();
++        return;
+     }
+ 
++    /* Every themed color and font lives in a shared style, so the open screens
++     * stay as they are. lv_theme_default_init() reports the style change, once,
++     * for the shared styles too. */
+     demo_default_theme_sync();
+-
+-    if(s_root && lv_obj_is_valid(s_root)) {
+-#if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
+-        cellphone_skin_reset();
+-#endif
+-        lv_obj_delete(s_root);
+-    }
+-
+-    if(s_idle_timer) {
+-        lv_timer_delete(s_idle_timer);
+-        s_idle_timer = NULL;
+-    }
+-
+-    s_stack_top = -1;
+-    s_root = NULL;
+-    s_stack_host = NULL;
+-    s_overlay_host = NULL;
+-    s_demo_args = args;
+-    s_demo_args_valid = true;
+-    create_demo(args.parent ? args.parent : lv_screen_active(),
+-                depth ? stack_fns : boot_stack,
+-                depth ? stack_states : NULL,
+-                depth ? depth : 2);
++    cellphone_home_theme_changed();
+ }
+ 
+ const cellphone_app_entry_t * cellphone_app_registry(uint32_t * count)
+@@ -825,8 +769,8 @@ lv_obj_t * cellphone_section_header(lv_obj_t * parent, const char * title,
                                      lv_align_t title_align,
                                      const char * trailing_text)
  {
@@ -41,7 +166,7 @@ index 0072d6d8e..14db83599 100644
      lv_obj_set_size(header, CELLPHONE_CONTENT_W, CELLPHONE_SECTION_HDR_H);
      lv_obj_clear_flag(header, LV_OBJ_FLAG_SCROLLABLE);
  
-@@ -835,13 +838,13 @@ lv_obj_t * cellphone_section_header(lv_obj_t * parent, const char * title,
+@@ -835,13 +779,13 @@ lv_obj_t * cellphone_section_header(lv_obj_t * parent, const char * title,
      int32_t x_ofs = (title_align == LV_ALIGN_LEFT_MID)  ?  8
                      : (title_align == LV_ALIGN_RIGHT_MID) ? -8
                      : 0;
@@ -59,7 +184,7 @@ index 0072d6d8e..14db83599 100644
          lv_obj_align(trailing, LV_ALIGN_RIGHT_MID, -8, 0);
      }
  
-@@ -873,18 +876,14 @@ void cellphone_screen_push(cellphone_screen_create_fn fn)
+@@ -873,18 +817,14 @@ void cellphone_screen_push(cellphone_screen_create_fn fn)
      /* Create a new page within the demo root so the demo can run embedded.
       * Strip all default theme styles (padding, border, radius) so the page
       * fills s_stack_host edge-to-edge without clipping its children. */
@@ -81,8 +206,11 @@ index 0072d6d8e..14db83599 100644
  
      /*
       * Content area: sits between status bar and nav bar.
-@@ -1064,15 +1063,6 @@ static void create_demo(lv_obj_t * parent,
-                         const screen_refresh_state_t * initial_states,
+@@ -1061,18 +1001,8 @@ void cellphone_chrome_set_visible(bool visible)
+  */
+ static void create_demo(lv_obj_t * parent,
+                         const cellphone_screen_create_fn * initial_stack,
+-                        const screen_refresh_state_t * initial_states,
                          uint32_t initial_depth)
  {
 -    /* Touch feedback: darken clickable widgets on press (material 16% overlay).
@@ -97,7 +225,7 @@ index 0072d6d8e..14db83599 100644
  #if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
      const cellphone_skin_t * skin = cellphone_skin_active();
      bool use_skin = parent_is_active_screen(parent);
-@@ -1082,7 +1072,8 @@ static void create_demo(lv_obj_t * parent,
+@@ -1082,7 +1012,8 @@ static void create_demo(lv_obj_t * parent,
      }
  #endif
  
@@ -107,7 +235,7 @@ index 0072d6d8e..14db83599 100644
  #if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
      if(use_skin) {
          lv_obj_set_size(s_root, skin->frame_w, skin->frame_h);
-@@ -1093,7 +1084,7 @@ static void create_demo(lv_obj_t * parent,
+@@ -1093,7 +1024,7 @@ static void create_demo(lv_obj_t * parent,
  #else
      lv_obj_set_size(s_root, lv_pct(100), lv_pct(100));
  #endif
@@ -116,7 +244,121 @@ index 0072d6d8e..14db83599 100644
  
      /*
       * Determine where demo content lives. In skin mode, the skin layer
-@@ -1300,7 +1291,7 @@ static void apply_pressed_feedback_recursive(lv_obj_t * obj)
+@@ -1115,7 +1046,7 @@ static void create_demo(lv_obj_t * parent,
+     apply_pressed_feedback_recursive(s_overlay_host);
+     lv_obj_move_foreground(s_overlay_host);
+ 
+-    create_stack_sequence(initial_stack, initial_states, initial_depth);
++    create_stack_sequence(initial_stack, initial_depth);
+ 
+     /* Idle timer: auto-lock after 30s of inactivity */
+     if(s_idle_timer) lv_timer_delete(s_idle_timer);
+@@ -1140,7 +1071,6 @@ static void create_hosts(lv_obj_t * host_parent)
+ }
+ 
+ static void create_stack_sequence(const cellphone_screen_create_fn * fns,
+-                                  const screen_refresh_state_t * states,
+                                   uint32_t depth)
+ {
+     if(!fns || depth == 0) return;
+@@ -1148,95 +1078,11 @@ static void create_stack_sequence(const cellphone_screen_create_fn * fns,
+     bool transitions_enabled = s_screen_transitions_enabled;
+     cellphone_screen_set_transitions_enabled(false);
+     for(uint32_t i = 0; i < depth; i++) {
+-        if(fns[i]) {
+-            cellphone_screen_push(fns[i]);
+-            screen_refresh_state_restore(fns[i], s_stack[s_stack_top].screen,
+-                                         states ? &states[i] : NULL);
+-        }
++        if(fns[i]) cellphone_screen_push(fns[i]);
+     }
+     cellphone_screen_set_transitions_enabled(transitions_enabled);
+ }
+ 
+-static screen_refresh_state_t screen_refresh_state_capture(cellphone_screen_create_fn fn,
+-                                                           lv_obj_t * screen)
+-{
+-    screen_refresh_state_t state;
+-    lv_obj_t * scroll;
+-
+-    lv_memzero(&state, sizeof(state));
+-
+-    if(fn == cellphone_settings_create) {
+-        state.screen_state = cellphone_settings_refresh_state_capture();
+-    }
+-    else if(fn == cellphone_home_create) {
+-        state.screen_state = cellphone_home_refresh_state_capture();
+-    }
+-    else if(screen_create_fn_is_game(fn)) {
+-        state.has_game_state = cellphone_game_refresh_state_capture(screen,
+-                                                                    state.game_state,
+-                                                                    sizeof(state.game_state));
+-    }
+-
+-    scroll = screen_find_scrollable(screen);
+-    if(scroll) {
+-        state.has_scroll = true;
+-        state.scroll_x = lv_obj_get_scroll_x(scroll);
+-        state.scroll_y = lv_obj_get_scroll_y(scroll);
+-    }
+-
+-    return state;
+-}
+-
+-static void screen_refresh_state_restore(cellphone_screen_create_fn fn,
+-                                         lv_obj_t * screen,
+-                                         const screen_refresh_state_t * state)
+-{
+-    lv_obj_t * scroll;
+-
+-    if(state == NULL) return;
+-
+-    if(fn == cellphone_settings_create) {
+-        cellphone_settings_refresh_state_restore(state->screen_state);
+-    }
+-    else if(fn == cellphone_home_create) {
+-        cellphone_home_refresh_state_restore(state->screen_state);
+-    }
+-    else if(state->has_game_state && screen_create_fn_is_game(fn)) {
+-        cellphone_game_refresh_state_restore(screen, state->game_state,
+-                                             sizeof(state->game_state));
+-    }
+-
+-    if(state->has_scroll) {
+-        scroll = screen_find_scrollable(screen);
+-        if(scroll) lv_obj_scroll_to(scroll, state->scroll_x, state->scroll_y, LV_ANIM_OFF);
+-    }
+-}
+-
+-static bool screen_create_fn_is_game(cellphone_screen_create_fn fn)
+-{
+-    return fn == cellphone_snake_create
+-           || fn == cellphone_pong_create
+-           || fn == cellphone_tetris_create;
+-}
+-
+-static lv_obj_t * screen_find_scrollable(lv_obj_t * root)
+-{
+-    if(root == NULL) return NULL;
+-
+-    if(lv_obj_has_flag(root, LV_OBJ_FLAG_SCROLLABLE) &&
+-       lv_obj_get_scroll_dir(root) != LV_DIR_NONE) {
+-        return root;
+-    }
+-
+-    uint32_t child_count = lv_obj_get_child_count(root);
+-    for(uint32_t i = 0; i < child_count; i++) {
+-        lv_obj_t * found = screen_find_scrollable(lv_obj_get_child(root, i));
+-        if(found) return found;
+-    }
+-
+-    return NULL;
+-}
+-
+ static void screen_delete_timer_cb(lv_timer_t * timer)
+ {
+     lv_obj_t * obj = lv_timer_get_user_data(timer);
+@@ -1300,7 +1146,7 @@ static void apply_pressed_feedback_recursive(lv_obj_t * obj)
       * keypad flash on every tap. */
      if(lv_obj_has_flag(obj, LV_OBJ_FLAG_CLICKABLE) &&
         !lv_obj_has_class(obj, &lv_buttonmatrix_class)) {
@@ -125,6 +367,22 @@ index 0072d6d8e..14db83599 100644
      }
  
      uint32_t child_count = lv_obj_get_child_count(obj);
+diff --git a/demos/cellphone/lv_demo_cellphone.h b/demos/cellphone/lv_demo_cellphone.h
+index 4b2230605..7c039ca40 100644
+--- a/demos/cellphone/lv_demo_cellphone.h
++++ b/demos/cellphone/lv_demo_cellphone.h
+@@ -43,9 +43,8 @@ void lv_demo_cellphone_with_args(const lv_demo_args_t * args);
+ void lv_demo_cellphone_rebuild(void);
+ 
+ /**
+- * Rebuild the demo in-place while preserving the current screen stack.
+- * Used when a theme change should take effect immediately without
+- * jumping back to the lock screen.
++ * Apply the active theme to the running demo: update the shared styles and
++ * redraw once. No widget is created or deleted.
+  */
+ void lv_demo_cellphone_refresh_theme(void);
+ 
 diff --git a/demos/cellphone/lv_demo_cellphone_calc.c b/demos/cellphone/lv_demo_cellphone_calc.c
 index 27d0e12a6..33d182f92 100644
 --- a/demos/cellphone/lv_demo_cellphone_calc.c
@@ -599,7 +857,7 @@ index c228cfd09..5ab995b8a 100644
      lv_obj_align(btn_end, LV_ALIGN_BOTTOM_MID, 0, -12);
      lv_obj_set_style_radius(btn_end, 18, 0);
 diff --git a/demos/cellphone/lv_demo_cellphone_game.c b/demos/cellphone/lv_demo_cellphone_game.c
-index 4d021339a..9e23b2a17 100644
+index 4d021339a..2ac2f96c3 100644
 --- a/demos/cellphone/lv_demo_cellphone_game.c
 +++ b/demos/cellphone/lv_demo_cellphone_game.c
 @@ -5,6 +5,7 @@
@@ -610,7 +868,86 @@ index 4d021339a..9e23b2a17 100644
  
  #include <stdlib.h>
  
-@@ -267,7 +268,7 @@ static lv_obj_t * arcade_create(lv_obj_t * parent, arcade_kind_t kind,
+@@ -94,18 +95,6 @@ typedef struct {
+     } u;
+ } arcade_game_t;
+ 
+-typedef struct {
+-    uint32_t magic;
+-    uint8_t paused;
+-    uint8_t reserved[3];
+-    arcade_kind_t kind;
+-    union {
+-        snake_state_t snake;
+-        pong_state_t pong;
+-        tetris_state_t tetris;
+-    } u;
+-} arcade_refresh_state_t;
+-
+ /**********************
+  *  STATIC PROTOTYPES
+  **********************/
+@@ -174,14 +163,6 @@ static const arcade_ops_t s_ops[ARCADE_KIND_COUNT] = {
+     [ARCADE_TETRIS] = { tetris_reset, tetris_update, tetris_draw, tetris_status,  55 },
+ };
+ 
+-#define ARCADE_REFRESH_STATE_MAGIC 0x41524344u
+-
+-/* Buffer in lv_demo_cellphone.c is sized off the constant in the header.
+- * If a state field grows past the budget, capture would silently return
+- * false and theme-refresh would lose game progress; fail the build instead. */
+-_Static_assert(sizeof(arcade_refresh_state_t) <= CELLPHONE_GAME_REFRESH_STATE_SIZE,
+-               "CELLPHONE_GAME_REFRESH_STATE_SIZE too small for arcade_refresh_state_t");
+-
+ /**********************
+  *   GLOBAL FUNCTIONS
+  **********************/
+@@ -201,44 +182,6 @@ lv_obj_t * cellphone_tetris_create(lv_obj_t * parent)
+     return arcade_create(parent, ARCADE_TETRIS, "Tetris");
+ }
+ 
+-bool cellphone_game_refresh_state_capture(lv_obj_t * screen, void * buf, size_t size)
+-{
+-    arcade_game_t * game;
+-    arcade_refresh_state_t * state = buf;
+-
+-    if(!screen || !buf || size < sizeof(*state)) return false;
+-
+-    game = lv_obj_get_user_data(screen);
+-    if(!game) return false;
+-
+-    state->magic = ARCADE_REFRESH_STATE_MAGIC;
+-    state->paused = game->timer ? lv_timer_get_paused(game->timer) : 1;
+-    state->kind = game->kind;
+-    lv_memcpy(&state->u, &game->u, sizeof(state->u));
+-    return true;
+-}
+-
+-bool cellphone_game_refresh_state_restore(lv_obj_t * screen, const void * buf, size_t size)
+-{
+-    arcade_game_t * game;
+-    const arcade_refresh_state_t * state = buf;
+-
+-    if(!screen || !buf || size < sizeof(*state)) return false;
+-    if(state->magic != ARCADE_REFRESH_STATE_MAGIC) return false;
+-
+-    game = lv_obj_get_user_data(screen);
+-    if(!game || game->kind != state->kind) return false;
+-
+-    lv_memcpy(&game->u, &state->u, sizeof(game->u));
+-    if(game->timer) {
+-        if(state->paused) lv_timer_pause(game->timer);
+-        else lv_timer_resume(game->timer);
+-    }
+-    arcade_status_update(game);
+-    if(game->board && lv_obj_is_valid(game->board)) lv_obj_invalidate(game->board);
+-    return true;
+-}
+-
+ /**********************
+  *   STATIC FUNCTIONS
+  **********************/
+@@ -267,7 +210,7 @@ static lv_obj_t * arcade_create(lv_obj_t * parent, arcade_kind_t kind,
      lv_obj_clear_flag(board, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
      lv_obj_add_event_cb(board, arcade_board_draw_cb, LV_EVENT_DRAW_MAIN, game);
  
@@ -619,8 +956,26 @@ index 4d021339a..9e23b2a17 100644
      lv_obj_align(game->status, LV_ALIGN_BOTTOM_MID, 0, -8);
  
      lv_obj_t * screen = lv_obj_get_parent(parent);
+diff --git a/demos/cellphone/lv_demo_cellphone_game.h b/demos/cellphone/lv_demo_cellphone_game.h
+index b2079731e..1ea94305f 100644
+--- a/demos/cellphone/lv_demo_cellphone_game.h
++++ b/demos/cellphone/lv_demo_cellphone_game.h
+@@ -13,13 +13,9 @@ extern "C" {
+ 
+ #if LV_USE_DEMO_CELLPHONE
+ 
+-#define CELLPHONE_GAME_REFRESH_STATE_SIZE 416
+-
+ lv_obj_t * cellphone_snake_create(lv_obj_t * parent);
+ lv_obj_t * cellphone_pong_create(lv_obj_t * parent);
+ lv_obj_t * cellphone_tetris_create(lv_obj_t * parent);
+-bool cellphone_game_refresh_state_capture(lv_obj_t * screen, void * buf, size_t size);
+-bool cellphone_game_refresh_state_restore(lv_obj_t * screen, const void * buf, size_t size);
+ 
+ #endif
+ 
 diff --git a/demos/cellphone/lv_demo_cellphone_home.c b/demos/cellphone/lv_demo_cellphone_home.c
-index a4858a325..caa7dfb9b 100644
+index a4858a325..34d1afe81 100644
 --- a/demos/cellphone/lv_demo_cellphone_home.c
 +++ b/demos/cellphone/lv_demo_cellphone_home.c
 @@ -6,6 +6,7 @@
@@ -631,14 +986,23 @@ index a4858a325..caa7dfb9b 100644
  #include "lv_demo_cellphone_anim.h"
  #include "../../src/core/lv_obj_draw_private.h"  /* lv_obj_get_ext_draw_size */
  
-@@ -37,6 +38,7 @@ static void page_changed_cb(lv_event_t * e);
+@@ -37,6 +38,8 @@ static void page_changed_cb(lv_event_t * e);
  static lv_obj_t * create_icon(lv_obj_t * parent, const cellphone_app_entry_t * app);
  static void icon_plate_draw_cb(lv_event_t * e);
  static void home_cache_free(void);
 +static void home_delete_cb(lv_event_t * e);
++static void home_cache_schedule(void);
  static void home_cache_build(void);
  static void home_page_show_cache(uint32_t page, bool show_cache);
  static int32_t home_active_page(void);
+@@ -57,7 +60,6 @@ static lv_obj_t * s_dots[4];  /* max 4 pages */
+ static uint32_t   s_page_count;
+ static bool       s_edit_mode;   /* reserved: suppresses the scroll->cache swap */
+ static lv_obj_t * s_tileview;
+-static uint32_t   s_restore_page;
+ 
+ /* Per-page icon cache. Each page's icon grid is procedurally drawn (gradient
+  * plate + glyph + label per icon, ~160 ms for a full page), so re-rasterizing
 @@ -74,7 +76,7 @@ static lv_obj_t *     s_tiles[HOME_MAX_PAGES];
  static lv_obj_t *     s_cache_img[HOME_MAX_PAGES];
  static lv_draw_buf_t * s_cache_buf[HOME_MAX_PAGES];
@@ -694,7 +1058,52 @@ index a4858a325..caa7dfb9b 100644
      /* Listen for page changes */
      lv_obj_add_event_cb(tv, page_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
  
-@@ -262,8 +253,8 @@ static lv_obj_t * create_icon(lv_obj_t * parent, const cellphone_app_entry_t * a
+@@ -216,34 +207,21 @@ lv_obj_t * cellphone_home_create(lv_obj_t * parent)
+                             (lv_event_code_t)cellphone_screen_event_hidden(), NULL);
+     }
+ 
+-    if(s_restore_page < s_page_count) {
+-        lv_tileview_set_tile_by_index(tv, s_restore_page, 0, LV_ANIM_OFF);
+-        indicator_set_active(s_restore_page, false);
+-    }
+-    s_restore_page = 0;
+-
+     return parent;
+ }
+ 
+-uint32_t cellphone_home_refresh_state_capture(void)
++void cellphone_home_theme_changed(void)
+ {
+-    lv_obj_t * tile;
+-    int32_t tv_w;
+-
+-    if(!s_tileview || !lv_obj_is_valid(s_tileview)) return 0;
+-
+-    tile = lv_tileview_get_tile_active(s_tileview);
+-    if(!tile) return 0;
+-
+-    tv_w = lv_obj_get_width(s_tileview);
+-    if(tv_w <= 0) return 0;
+-
+-    return (uint32_t)(lv_obj_get_x(tile) / tv_w);
+-}
++    /* The bitmaps have the old colors baked in. No cache: home is hidden, or a
++     * build is still pending and will use the new colors. */
++    bool cached = false;
++    for(uint32_t p = 0; p < HOME_MAX_PAGES; p++) {
++        if(s_cache_buf[p]) cached = true;
++    }
++    if(!cached) return;
+ 
+-void cellphone_home_refresh_state_restore(uint32_t state)
+-{
+-    s_restore_page = state;
++    home_cache_free();
++    home_cache_schedule();
+ }
+ 
+ /**********************
+@@ -262,8 +240,8 @@ static lv_obj_t * create_icon(lv_obj_t * parent, const cellphone_app_entry_t * a
      lv_obj_add_event_cb(cont, icon_plate_draw_cb, LV_EVENT_DRAW_MAIN, (void *)app);
  
      /* Label below icon */
@@ -705,7 +1114,7 @@ index a4858a325..caa7dfb9b 100644
      lv_obj_set_width(lbl, ICON_LABEL_W);
      lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
      lv_label_set_long_mode(lbl, LV_LABEL_LONG_CLIP);
-@@ -551,11 +542,8 @@ static void indicator_set_active(uint32_t active_idx, bool animated)
+@@ -551,11 +529,8 @@ static void indicator_set_active(uint32_t active_idx, bool animated)
  
          bool active = d == active_idx;
          int32_t target_w = active ? INDICATOR_ACTIVE_W : INDICATOR_DOT_SIZE;
@@ -718,9 +1127,17 @@ index a4858a325..caa7dfb9b 100644
  
          if(animated) {
              cellphone_anim_run(dot, cellphone_anim_set_width_cb,
-@@ -677,8 +665,7 @@ static void home_cache_build_timer_cb(lv_timer_t * t)
+@@ -676,9 +651,15 @@ static void home_cache_build_timer_cb(lv_timer_t * t)
+     lv_timer_delete(t);
  }
  
++static void home_cache_schedule(void)
++{
++    if(s_cache_build_timer) return;
++    s_cache_build_timer = lv_timer_create(home_cache_build_timer_cb, 60, NULL);
++    lv_timer_set_repeat_count(s_cache_build_timer, 1);
++}
++
  /* Tear the cache down completely: restore the live icons, delete the cache
 - * images and free their draw buffers. Safe to call when the objects have
 - * already been deleted (rebuild path) -- everything is guarded. */
@@ -728,7 +1145,7 @@ index a4858a325..caa7dfb9b 100644
  static void home_cache_free(void)
  {
      if(s_cache_build_timer) {
-@@ -704,6 +691,20 @@ static void home_cache_free(void)
+@@ -704,6 +685,20 @@ static void home_cache_free(void)
      s_live_page = -1;
  }
  
@@ -749,6 +1166,34 @@ index a4858a325..caa7dfb9b 100644
  /* True while any pointer device is pressed (finger still on screen). */
  static bool home_pointer_pressed(void)
  {
+@@ -790,10 +785,7 @@ static void home_visibility_cb(lv_event_t * e)
+     if(code == (lv_event_code_t)cellphone_screen_event_shown()) {
+         /* Defer the (heavy) snapshot a couple of frames so it lands while the
+          * screen is idle rather than blocking the return-to-home transition. */
+-        if(!s_cache_build_timer && !s_cache_buf[0]) {
+-            s_cache_build_timer = lv_timer_create(home_cache_build_timer_cb, 60, NULL);
+-            lv_timer_set_repeat_count(s_cache_build_timer, 1);
+-        }
++        if(!s_cache_buf[0]) home_cache_schedule();
+     }
+ }
+ 
+diff --git a/demos/cellphone/lv_demo_cellphone_home.h b/demos/cellphone/lv_demo_cellphone_home.h
+index e68cc4ee3..73e57074b 100644
+--- a/demos/cellphone/lv_demo_cellphone_home.h
++++ b/demos/cellphone/lv_demo_cellphone_home.h
+@@ -17,8 +17,9 @@ extern "C" {
+  * Create the home screen launcher grid inside the given content area.
+  */
+ lv_obj_t * cellphone_home_create(lv_obj_t * parent);
+-uint32_t cellphone_home_refresh_state_capture(void);
+-void cellphone_home_refresh_state_restore(uint32_t state);
++
++/** Rebuild the page bitmaps after the theme colors changed. */
++void cellphone_home_theme_changed(void);
+ 
+ /* Procedural icon glyphs for apps the bundled FA5 subset can't cover.
+  * Each paints a white silhouette inside `plate`, mixing `accent` for
 diff --git a/demos/cellphone/lv_demo_cellphone_lock.c b/demos/cellphone/lv_demo_cellphone_lock.c
 index 9ecc5b5ac..c69444c3a 100644
 --- a/demos/cellphone/lv_demo_cellphone_lock.c
@@ -998,7 +1443,7 @@ index 4069e637f..b627afb71 100644
      lv_obj_align(body_lbl, LV_ALIGN_TOP_LEFT, 0, 28);
  }
 diff --git a/demos/cellphone/lv_demo_cellphone_settings.c b/demos/cellphone/lv_demo_cellphone_settings.c
-index 9614a29b2..131305b1c 100644
+index 9614a29b2..66f119591 100644
 --- a/demos/cellphone/lv_demo_cellphone_settings.c
 +++ b/demos/cellphone/lv_demo_cellphone_settings.c
 @@ -6,6 +6,7 @@
@@ -1009,7 +1454,13 @@ index 9614a29b2..131305b1c 100644
  #if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
      #include "lv_demo_cellphone_skin.h"
  #endif
-@@ -28,7 +29,7 @@ static lv_obj_t * setting_dropdown(lv_obj_t * page, const char * label,
+@@ -22,13 +23,11 @@ static lv_obj_t * create_sound_page(lv_obj_t * menu);
+ static lv_obj_t * create_wallpaper_page(lv_obj_t * menu);
+ static lv_obj_t * create_time_page(lv_obj_t * menu);
+ static lv_obj_t * create_about_page(lv_obj_t * menu);
+-static void settings_menu_changed_cb(lv_event_t * e);
+-static void settings_menu_delete_cb(lv_event_t * e);
+ static lv_obj_t * setting_dropdown(lv_obj_t * page, const char * label,
                                     const char * opts, uint32_t selected,
                                     lv_event_cb_t cb);
  static lv_obj_t * page_label(lv_obj_t * parent, const char * text,
@@ -1018,7 +1469,45 @@ index 9614a29b2..131305b1c 100644
  static lv_obj_t * make_time_roller(lv_obj_t * parent, uint32_t mod);
  static void style_dropdown_list(lv_obj_t * dd);
  static void dropdown_ready_cb(lv_event_t * e);
-@@ -84,7 +85,7 @@ lv_obj_t * cellphone_settings_create(lv_obj_t * parent)
+@@ -43,20 +42,9 @@ static void theme_dropdown_cb(lv_event_t * e);
+     static void tint_dropdown_cb(lv_event_t * e);
+ #endif
+ 
+-/**********************
+- *  STATIC VARIABLES
+- **********************/
+-static lv_timer_t * s_theme_apply_timer;
+-static lv_obj_t * s_menu;
+-static lv_obj_t * s_main_page;
+-static lv_obj_t * s_display_page;
+-static lv_obj_t * s_sound_page;
+-static lv_obj_t * s_wallpaper_page;
+-static lv_obj_t * s_time_page;
+-static lv_obj_t * s_about_page;
+-static uint32_t s_current_page_id;
+-static uint32_t s_restore_page_id;
+-
++/*********************
++ *      DEFINES
++ *********************/
+ #define SETTINGS_PAGE_LIST(X) \
+     X(DISPLAY,   LV_SYMBOL_SETTINGS, "Display",   create_display_page) \
+     X(SOUND,     LV_SYMBOL_AUDIO,    "Sound",     create_sound_page) \
+@@ -64,13 +52,6 @@ static uint32_t s_restore_page_id;
+     X(TIME,      LV_SYMBOL_REFRESH,  "Time",      create_time_page) \
+     X(ABOUT,     LV_SYMBOL_LIST,     "About",     create_about_page)
+ 
+-enum {
+-    SETTINGS_PAGE_ROOT = 0,
+-#define X(id, icon, title, create_fn) SETTINGS_PAGE_##id,
+-    SETTINGS_PAGE_LIST(X)
+-#undef X
+-};
+-
+ /**********************
+  *   GLOBAL FUNCTIONS
+  **********************/
+@@ -84,7 +65,7 @@ lv_obj_t * cellphone_settings_create(lv_obj_t * parent)
      /* Set the font on the menu so all internal widgets (header labels,
       * page titles, back button text) inherit the vec font instead of
       * the zero-glyph LV_FONT_DEFAULT stub. */
@@ -1027,7 +1516,55 @@ index 9614a29b2..131305b1c 100644
  
      /* Create sub-pages */
      lv_obj_t * display_page   = create_display_page(menu);
-@@ -166,11 +167,11 @@ void cellphone_settings_refresh_state_restore(uint32_t state)
+@@ -117,47 +98,9 @@ lv_obj_t * cellphone_settings_create(lv_obj_t * parent)
+ 
+     lv_menu_set_page(menu, main_page);
+ 
+-    s_menu = menu;
+-    s_main_page = main_page;
+-    s_display_page = display_page;
+-    s_sound_page = sound_page;
+-    s_wallpaper_page = wallpaper_page;
+-    s_time_page = time_page;
+-    s_about_page = about_page;
+-    s_current_page_id = SETTINGS_PAGE_ROOT;
+-
+-    lv_obj_add_event_cb(menu, settings_menu_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
+-    lv_obj_add_event_cb(menu, settings_menu_delete_cb, LV_EVENT_DELETE, NULL);
+-
+-    if(s_restore_page_id != SETTINGS_PAGE_ROOT) {
+-        cellphone_settings_refresh_state_restore(s_restore_page_id);
+-        s_restore_page_id = SETTINGS_PAGE_ROOT;
+-    }
+-
+     return parent;
+ }
+ 
+-uint32_t cellphone_settings_refresh_state_capture(void)
+-{
+-    return s_current_page_id;
+-}
+-
+-void cellphone_settings_refresh_state_restore(uint32_t state)
+-{
+-    lv_obj_t * page = s_main_page;
+-
+-    s_restore_page_id = state;
+-    if(s_menu == NULL) return;
+-
+-    if(state == SETTINGS_PAGE_DISPLAY) page = s_display_page;
+-    else if(state == SETTINGS_PAGE_SOUND) page = s_sound_page;
+-    else if(state == SETTINGS_PAGE_WALLPAPER) page = s_wallpaper_page;
+-    else if(state == SETTINGS_PAGE_TIME) page = s_time_page;
+-    else if(state == SETTINGS_PAGE_ABOUT) page = s_about_page;
+-
+-    if(page) lv_menu_set_page(s_menu, page);
+-}
+-
+ /**********************
+  *   STATIC FUNCTIONS
+  **********************/
+@@ -166,11 +109,11 @@ void cellphone_settings_refresh_state_restore(uint32_t state)
   * text color, so we set only text + font. Centralizing the create+set+font
   * triple removes the rote boilerplate that crowded the page builders. */
  static lv_obj_t * page_label(lv_obj_t * parent, const char * text,
@@ -1041,7 +1578,7 @@ index 9614a29b2..131305b1c 100644
      return lbl;
  }
  
-@@ -178,8 +179,8 @@ static lv_obj_t * create_menu_item(lv_obj_t * parent, const char * icon,
+@@ -178,8 +121,8 @@ static lv_obj_t * create_menu_item(lv_obj_t * parent, const char * icon,
                                     const char * text)
  {
      lv_obj_t * cont = lv_menu_cont_create(parent);
@@ -1052,7 +1589,7 @@ index 9614a29b2..131305b1c 100644
      return cont;
  }
  
-@@ -188,7 +189,7 @@ static lv_obj_t * create_display_page(lv_obj_t * menu)
+@@ -188,7 +131,7 @@ static lv_obj_t * create_display_page(lv_obj_t * menu)
      lv_obj_t * page = lv_menu_page_create(menu, "Display");
  
      lv_obj_t * cont = lv_menu_cont_create(page);
@@ -1061,7 +1598,7 @@ index 9614a29b2..131305b1c 100644
  
      lv_obj_t * slider = lv_slider_create(cont);
      lv_slider_set_range(slider, 0, 100);
-@@ -219,7 +220,7 @@ static lv_obj_t * create_sound_page(lv_obj_t * menu)
+@@ -219,7 +162,7 @@ static lv_obj_t * create_sound_page(lv_obj_t * menu)
      lv_obj_t * page = lv_menu_page_create(menu, "Sound");
  
      lv_obj_t * cont = lv_menu_cont_create(page);
@@ -1070,7 +1607,7 @@ index 9614a29b2..131305b1c 100644
  
      lv_obj_t * slider = lv_slider_create(cont);
      lv_slider_set_range(slider, 0, 100);
-@@ -234,7 +235,7 @@ static lv_obj_t * create_wallpaper_page(lv_obj_t * menu)
+@@ -234,7 +177,7 @@ static lv_obj_t * create_wallpaper_page(lv_obj_t * menu)
      lv_obj_t * page = lv_menu_page_create(menu, "Wallpaper");
  
      lv_obj_t * cont = lv_menu_cont_create(page);
@@ -1079,7 +1616,7 @@ index 9614a29b2..131305b1c 100644
      lv_obj_set_width(lbl, lv_pct(100));
  
      /* Color swatch buttons: sage / warm tan / slate -- earth tones that fit
-@@ -270,8 +271,8 @@ static lv_obj_t * make_time_roller(lv_obj_t * parent, uint32_t mod)
+@@ -270,8 +213,8 @@ static lv_obj_t * make_time_roller(lv_obj_t * parent, uint32_t mod)
      lv_roller_set_options(roller, opts, LV_ROLLER_MODE_INFINITE);
      lv_roller_set_visible_row_count(roller, 3);
      lv_obj_set_width(roller, 50);
@@ -1090,7 +1627,7 @@ index 9614a29b2..131305b1c 100644
      return roller;
  }
  
-@@ -283,7 +284,7 @@ static lv_obj_t * create_time_page(lv_obj_t * menu)
+@@ -283,7 +226,7 @@ static lv_obj_t * create_time_page(lv_obj_t * menu)
      lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_COLUMN);
      lv_obj_set_style_pad_row(cont, 8, 0);
  
@@ -1099,7 +1636,7 @@ index 9614a29b2..131305b1c 100644
  
      /* Hour / Minute roller row */
      lv_obj_t * roller_row = lv_obj_create(cont);
-@@ -294,7 +295,7 @@ static lv_obj_t * create_time_page(lv_obj_t * menu)
+@@ -294,7 +237,7 @@ static lv_obj_t * create_time_page(lv_obj_t * menu)
      lv_obj_set_style_pad_column(roller_row, 8, 0);
  
      make_time_roller(roller_row, 24);
@@ -1108,7 +1645,7 @@ index 9614a29b2..131305b1c 100644
      make_time_roller(roller_row, 60);
  
      /* Note: rollers are display-only for now -- in a real phone they
-@@ -310,12 +311,12 @@ static lv_obj_t * create_about_page(lv_obj_t * menu)
+@@ -310,65 +253,26 @@ static lv_obj_t * create_about_page(lv_obj_t * menu)
      lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_COLUMN);
      lv_obj_set_style_pad_row(cont, 6, 0);
  
@@ -1124,7 +1661,48 @@ index 9614a29b2..131305b1c 100644
  
      return page;
  }
-@@ -364,11 +365,11 @@ static lv_obj_t * setting_dropdown(lv_obj_t * page, const char * label,
+ 
+-static void settings_menu_changed_cb(lv_event_t * e)
+-{
+-    lv_obj_t * menu = lv_event_get_target(e);
+-    lv_obj_t * page = lv_menu_get_cur_main_page(menu);
+-
+-    struct page_map {
+-        uint32_t id;
+-        lv_obj_t * obj;
+-    };
+-    const struct page_map pages[] = {
+-        { SETTINGS_PAGE_DISPLAY, s_display_page },
+-        { SETTINGS_PAGE_SOUND, s_sound_page },
+-        { SETTINGS_PAGE_WALLPAPER, s_wallpaper_page },
+-        { SETTINGS_PAGE_TIME, s_time_page },
+-        { SETTINGS_PAGE_ABOUT, s_about_page },
+-    };
+-
+-    s_current_page_id = SETTINGS_PAGE_ROOT;
+-    for(uint32_t i = 0; i < sizeof(pages) / sizeof(pages[0]); i++) {
+-        if(page == pages[i].obj) {
+-            s_current_page_id = pages[i].id;
+-            break;
+-        }
+-    }
+-}
+-
+-static void settings_menu_delete_cb(lv_event_t * e)
+-{
+-    if(lv_event_get_target(e) != s_menu) return;
+-
+-    s_menu = NULL;
+-    s_main_page = NULL;
+-    s_display_page = NULL;
+-    s_sound_page = NULL;
+-    s_wallpaper_page = NULL;
+-    s_time_page = NULL;
+-    s_about_page = NULL;
+-}
+-
+ static lv_obj_t * setting_dropdown(lv_obj_t * page, const char * label,
+                                    const char * opts, uint32_t selected,
                                     lv_event_cb_t cb)
  {
      lv_obj_t * cont = lv_menu_cont_create(page);
@@ -1138,7 +1716,7 @@ index 9614a29b2..131305b1c 100644
      lv_obj_set_style_text_letter_space(dd, 1, 0);
      lv_dropdown_set_options(dd, opts);
      lv_dropdown_set_selected(dd, selected);
-@@ -411,20 +412,19 @@ static void style_dropdown_list(lv_obj_t * dd)
+@@ -411,20 +315,19 @@ static void style_dropdown_list(lv_obj_t * dd)
      lv_obj_t * list = lv_dropdown_get_list(dd);
      if(list == NULL) return;
  
@@ -1162,6 +1740,70 @@ index 9614a29b2..131305b1c 100644
          lv_obj_set_style_text_letter_space(label, 1, 0);
      }
  }
+@@ -434,13 +337,6 @@ static void dropdown_ready_cb(lv_event_t * e)
+     style_dropdown_list(lv_event_get_target(e));
+ }
+ 
+-static void theme_apply_timer_cb(lv_timer_t * t)
+-{
+-    s_theme_apply_timer = NULL;
+-    lv_timer_delete(t);
+-    lv_demo_cellphone_refresh_theme();
+-}
+-
+ static void theme_dropdown_cb(lv_event_t * e)
+ {
+     lv_obj_t * dd = lv_event_get_target(e);
+@@ -449,13 +345,7 @@ static void theme_dropdown_cb(lv_event_t * e)
+ 
+     cellphone_theme_set(sel);
+ 
+-    /* Defer the rebuild to the next timer tick so we return from this
+-     * event callback before the widget tree is destroyed. Coalesce rapid
+-     * re-selection so we do not queue duplicate zero-delay timers. */
+-    if(s_theme_apply_timer == NULL) {
+-        s_theme_apply_timer = lv_timer_create(theme_apply_timer_cb, 0, NULL);
+-        if(s_theme_apply_timer) lv_timer_set_repeat_count(s_theme_apply_timer, 1);
+-    }
++    lv_demo_cellphone_refresh_theme();
+ }
+ 
+ #if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
+diff --git a/demos/cellphone/lv_demo_cellphone_settings.h b/demos/cellphone/lv_demo_cellphone_settings.h
+index 2b820fa62..e7104b3d3 100644
+--- a/demos/cellphone/lv_demo_cellphone_settings.h
++++ b/demos/cellphone/lv_demo_cellphone_settings.h
+@@ -14,8 +14,6 @@ extern "C" {
+ #if LV_USE_DEMO_CELLPHONE
+ 
+ lv_obj_t * cellphone_settings_create(lv_obj_t * parent);
+-uint32_t cellphone_settings_refresh_state_capture(void);
+-void cellphone_settings_refresh_state_restore(uint32_t state);
+ 
+ #endif
+ #ifdef __cplusplus
+diff --git a/demos/cellphone/lv_demo_cellphone_skin.c b/demos/cellphone/lv_demo_cellphone_skin.c
+index 652510039..cd4bfbdae 100644
+--- a/demos/cellphone/lv_demo_cellphone_skin.c
++++ b/demos/cellphone/lv_demo_cellphone_skin.c
+@@ -10,6 +10,7 @@
+ 
+ #include "lv_demo_cellphone_skin.h"
+ #include "lv_demo_cellphone_lock.h"
++#include "lv_demo_cellphone_style.h"
+ 
+ #if LV_USE_DEMO_CELLPHONE && defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
+ 
+@@ -193,8 +194,7 @@ lv_obj_t * cellphone_skin_create(lv_obj_t * parent)
+     lv_obj_set_pos(s_lcd_cont, skin->lcd_x, skin->lcd_y);
+     lv_obj_set_size(s_lcd_cont, skin->lcd_w, skin->lcd_h);
+     lv_obj_clear_flag(s_lcd_cont, LV_OBJ_FLAG_SCROLLABLE);
+-    lv_obj_set_style_bg_color(s_lcd_cont, CELLPHONE_COLOR_BG, 0);
+-    lv_obj_set_style_bg_opa(s_lcd_cont, LV_OPA_COVER, 0);
++    cellphone_obj_set_bg(s_lcd_cont, CELLPHONE_BG_WALLPAPER);
+ 
+     /* Tint overlay: semi-transparent layer on top of LCD for
+      * display color simulation. Starts transparent (no tint). */
 diff --git a/demos/cellphone/lv_demo_cellphone_sms.c b/demos/cellphone/lv_demo_cellphone_sms.c
 index b0ef25c0d..e436bf290 100644
 --- a/demos/cellphone/lv_demo_cellphone_sms.c

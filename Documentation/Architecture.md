@@ -142,7 +142,7 @@ patch：
 | `0003` / `0004` (port / lvgl) | 桌面 (home) 圖示快取：每頁做成不透明 RGB565 快照 + 滑動切換、純色壁紙 |
 | `0005` | 鎖定畫面的 DMA2D 友善分段漸層、桌面滑動穩定 gate、tile fill 優化、`LV_MEM_SIZE` 1MB→768KB |
 | `0006` (lvgl) | DOOM App：用 `vfork` 啟動 `doomdrm`（交出 DRM master、釋放/重建畫面 buffer 讓 SDRAM 空間給 DOOM 用），並在桌面註冊「Doom」圖示 |
-| `0007` (lvgl) | 主題共用樣式（`lv_demo_cellphone_style.c`）：背景與前景分成不同角色。所有隨主題變色的畫面都已改用；換主題目前仍會重建畫面 |
+| `0007` (lvgl) | 主題共用樣式（`lv_demo_cellphone_style.c`）：背景與前景分成不同角色。所有隨主題變色的畫面都已改用；換主題只更新樣式並重繪，不重建元件 |
 | `0008` (lvgl) | 簡訊列表改成可換行，聯絡人名稱不再被預覽文字擠到寬度 0 |
 
 計時／診斷用的程式不在這個系列裡，放在主 repo 的 `profiling` 分支
