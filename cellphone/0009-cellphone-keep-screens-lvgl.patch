@@ -11,29 +11,41 @@ Subject: [PATCH] feat(cellphone): keep app screens instead of rebuilding them
 - new closed event: apps reset their state there, so a reopened app looks new
 - Music stops its scrolling labels when closed: Photos only decodes while no
   animation is running
+- a theme switch skips the kept apps; each one is restyled when it is opened
+  again, because restyling all 12 took the switch from 2.3 s to 4.8 s
 - Doom, the lock screen and the detail pages are still created every time
 - off when LV_MEM_SIZE is below 512 KB
-- host: opening 12 apps again takes 1.6 ms instead of 16.6 ms, not rendered
+- board: reopening an app takes about 0.4 s
+- host, not rendered, every app kept: theme switch 6.7 ms before the skip,
+  0.5 ms after
 
 Signed-off-by: sakinu <sakinu080712345@gmail.com>
 ---
- demos/cellphone/lv_demo_cellphone.c          | 115 +++++++++++++++++--
+ demos/cellphone/lv_demo_cellphone.c          | 167 ++++++++++++++++++-
  demos/cellphone/lv_demo_cellphone_calc.c     |  11 ++
- demos/cellphone/lv_demo_cellphone_common.h   |  18 +++
+ demos/cellphone/lv_demo_cellphone_common.h   |  18 ++
  demos/cellphone/lv_demo_cellphone_contacts.c |  10 ++
  demos/cellphone/lv_demo_cellphone_dialer.c   |  12 ++
- demos/cellphone/lv_demo_cellphone_game.c     |  13 +++
- demos/cellphone/lv_demo_cellphone_music.c    |  21 ++++
- demos/cellphone/lv_demo_cellphone_settings.c |  13 +++
- demos/cellphone/lv_demo_cellphone_softkbd.c  |   9 ++
+ demos/cellphone/lv_demo_cellphone_game.c     |  13 ++
+ demos/cellphone/lv_demo_cellphone_music.c    |  21 +++
+ demos/cellphone/lv_demo_cellphone_settings.c |  13 ++
+ demos/cellphone/lv_demo_cellphone_softkbd.c  |   9 +
  demos/cellphone/lv_demo_cellphone_softkbd.h  |   6 +
- 10 files changed, 219 insertions(+), 9 deletions(-)
+ 10 files changed, 271 insertions(+), 9 deletions(-)
 
 diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
-index eab818e9bb30b0bbdcc2a944de44ccadf966f98c..ae6a783de44e3421530d2131b0036583231c3cee 100644
+index eab818e9bb30b0bbdcc2a944de44ccadf966f98c..18113ef8e4c248656c72cf36c374c707900d4516 100644
 --- a/demos/cellphone/lv_demo_cellphone.c
 +++ b/demos/cellphone/lv_demo_cellphone.c
-@@ -281,6 +281,12 @@ static void create_stack_sequence(const cellphone_screen_create_fn * fns,
+@@ -13,6 +13,7 @@
+ 
+ #include "lv_demo_cellphone_common.h"
+ #include "lv_demo_cellphone_style.h"
++#include "../../src/display/lv_display_private.h"  /* limit a style report to some screens */
+ #include "../../src/draw/lv_draw_private.h"  /* layer->_clip_area in the banded-gradient draw cb */
+ #include <time.h>
+ #include <unistd.h>      /* vfork / execl / _exit for the DOOM app */
+@@ -281,6 +282,14 @@ static void create_stack_sequence(const cellphone_screen_create_fn * fns,
  static void create_hosts(lv_obj_t * host_parent);
  static void apply_pressed_feedback_recursive(lv_obj_t * obj);
  static void screen_delete_timer_cb(lv_timer_t * timer);
@@ -43,10 +55,12 @@ index eab818e9bb30b0bbdcc2a944de44ccadf966f98c..ae6a783de44e3421530d2131b0036583
 +static void screen_close(lv_obj_t * scr, cellphone_screen_create_fn fn);
 +static lv_obj_t * screen_reopen(cellphone_screen_create_fn fn);
 +static void kept_free(void);
++static uint32_t kept_hosts_hide(lv_display_t * disp);
++static void kept_restyle(uint32_t idx);
  #if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
      static bool parent_is_active_screen(lv_obj_t * parent);
      static void prepare_skin_parent(lv_obj_t * parent);
-@@ -308,6 +314,7 @@ static bool s_demo_args_valid;
+@@ -308,6 +317,7 @@ static bool s_demo_args_valid;
  static bool s_screen_transitions_enabled = false;   /* all UI motion off by default */
  static uint32_t s_screen_event_shown;
  static uint32_t s_screen_event_hidden;
@@ -54,20 +68,21 @@ index eab818e9bb30b0bbdcc2a944de44ccadf966f98c..ae6a783de44e3421530d2131b0036583
  
  /** Global pressed-feedback style: darken interactive widgets on touch. */
  
-@@ -410,6 +417,12 @@ static const cellphone_app_entry_t s_apps[] = {
+@@ -410,6 +420,13 @@ static const cellphone_app_entry_t s_apps[] = {
  
  #define APP_COUNT (sizeof(s_apps) / sizeof(s_apps[0]))
  
-+/** Screens of closed apps, by s_apps[] index. They wait on an LVGL screen that is
-+ *  never loaded, not hidden in the stack host: every invalidation walks the whole
-+ *  active screen, hidden objects included. */
-+static lv_obj_t * s_kept_host;
++/** Screens of closed apps, by s_apps[] index. Each waits on an LVGL screen of its
++ *  own that is never loaded, not hidden in the stack host: every invalidation walks
++ *  the whole active screen, hidden objects included. */
++static lv_obj_t * s_kept_host[APP_COUNT];
 +static lv_obj_t * s_kept[APP_COUNT];
++static uint32_t s_kept_theme[APP_COUNT];    /* theme its styles were last refreshed for */
 +
  /**********************
   *   GLOBAL FUNCTIONS
   **********************/
-@@ -500,6 +513,12 @@ uint32_t cellphone_screen_event_hidden(void)
+@@ -500,6 +517,12 @@ uint32_t cellphone_screen_event_hidden(void)
      return s_screen_event_hidden;
  }
  
@@ -80,7 +95,7 @@ index eab818e9bb30b0bbdcc2a944de44ccadf966f98c..ae6a783de44e3421530d2131b0036583
  /*---------------------------------------------------------------------------
   * Public API
   *---------------------------------------------------------------------------*/
-@@ -571,6 +590,7 @@ void lv_demo_cellphone_with_args(const lv_demo_args_t * args)
+@@ -571,6 +594,7 @@ void lv_demo_cellphone_with_args(const lv_demo_args_t * args)
  #endif
          lv_obj_delete(s_root);
      }
@@ -88,7 +103,17 @@ index eab818e9bb30b0bbdcc2a944de44ccadf966f98c..ae6a783de44e3421530d2131b0036583
  
      if(s_idle_timer) {
          lv_timer_delete(s_idle_timer);
-@@ -815,14 +835,8 @@ lv_obj_t * cellphone_label(lv_obj_t * parent, const char * text,
+@@ -614,7 +638,9 @@ void lv_demo_cellphone_refresh_theme(void)
+      * redrawn anyway, so invalidate it once, after the layout has settled. */
+     lv_display_t * disp = lv_obj_get_display(s_root);
+     lv_display_enable_invalidation(disp, false);
++    uint32_t screen_cnt = kept_hosts_hide(disp);    /* kept apps catch up on reopen */
+     demo_default_theme_sync();
++    disp->screen_cnt = screen_cnt;
+     lv_obj_update_layout(s_root);
+     lv_display_enable_invalidation(disp, true);
+     lv_obj_invalidate(lv_obj_get_screen(s_root));
+@@ -815,14 +841,8 @@ lv_obj_t * cellphone_label(lv_obj_t * parent, const char * text,
   * Screen stack
   *---------------------------------------------------------------------------*/
  
@@ -104,7 +129,7 @@ index eab818e9bb30b0bbdcc2a944de44ccadf966f98c..ae6a783de44e3421530d2131b0036583
      /* Create a new page within the demo root so the demo can run embedded.
       * Strip all default theme styles (padding, border, radius) so the page
       * fills s_stack_host edge-to-edge without clipping its children. */
-@@ -848,6 +862,20 @@ void cellphone_screen_push(cellphone_screen_create_fn fn)
+@@ -848,6 +868,20 @@ void cellphone_screen_push(cellphone_screen_create_fn fn)
      fn(content);
      apply_pressed_feedback_recursive(scr);
  
@@ -125,7 +150,7 @@ index eab818e9bb30b0bbdcc2a944de44ccadf966f98c..ae6a783de44e3421530d2131b0036583
      lv_obj_t * prev_scr = s_stack_top >= 0 ? s_stack[s_stack_top].screen : NULL;
  
      /* Push onto stack */
-@@ -895,6 +923,7 @@ void cellphone_screen_pop(void)
+@@ -895,6 +929,7 @@ void cellphone_screen_pop(void)
  
      /* Drop the stack reference immediately so reopen paths cannot touch the
       * old screen through singleton state while it slides out. */
@@ -133,7 +158,7 @@ index eab818e9bb30b0bbdcc2a944de44ccadf966f98c..ae6a783de44e3421530d2131b0036583
      s_stack[s_stack_top].screen = NULL;
      s_stack_top--;
  
-@@ -926,7 +955,7 @@ void cellphone_screen_pop(void)
+@@ -926,7 +961,7 @@ void cellphone_screen_pop(void)
      }
      else {
          lv_obj_set_x(prev_scr, 0);
@@ -142,7 +167,7 @@ index eab818e9bb30b0bbdcc2a944de44ccadf966f98c..ae6a783de44e3421530d2131b0036583
      }
  }
  
-@@ -951,7 +980,7 @@ void cellphone_screen_home(void)
+@@ -951,7 +986,7 @@ void cellphone_screen_home(void)
              else lv_obj_delete(scr);
          }
          else {
@@ -151,7 +176,7 @@ index eab818e9bb30b0bbdcc2a944de44ccadf966f98c..ae6a783de44e3421530d2131b0036583
          }
          s_stack[i].screen = NULL;
      }
-@@ -1092,6 +1121,74 @@ static void create_stack_sequence(const cellphone_screen_create_fn * fns,
+@@ -1092,6 +1127,120 @@ static void create_stack_sequence(const cellphone_screen_create_fn * fns,
      cellphone_screen_set_transitions_enabled(transitions_enabled);
  }
  
@@ -187,11 +212,11 @@ index eab818e9bb30b0bbdcc2a944de44ccadf966f98c..ae6a783de44e3421530d2131b0036583
 +static void screen_close(lv_obj_t * scr, cellphone_screen_create_fn fn)
 +{
 +    int32_t idx = kept_index(fn);
-+    if(idx >= 0 && !s_kept[idx] && !s_kept_host) {
-+        s_kept_host = lv_obj_create(NULL);
-+        if(s_kept_host) lv_obj_remove_style_all(s_kept_host);
++    if(idx >= 0 && !s_kept[idx] && !s_kept_host[idx]) {
++        s_kept_host[idx] = lv_obj_create(NULL);
++        if(s_kept_host[idx]) lv_obj_remove_style_all(s_kept_host[idx]);
 +    }
-+    if(idx < 0 || s_kept[idx] || !s_kept_host) {
++    if(idx < 0 || s_kept[idx] || !s_kept_host[idx]) {
 +        lv_obj_delete(scr);
 +        return;
 +    }
@@ -200,8 +225,9 @@ index eab818e9bb30b0bbdcc2a944de44ccadf966f98c..ae6a783de44e3421530d2131b0036583
 +    kept_reset_recursive(scr);
 +
 +    lv_obj_invalidate(scr);     /* lv_obj_set_parent() only redraws the new place */
-+    lv_obj_set_parent(scr, s_kept_host);
++    lv_obj_set_parent(scr, s_kept_host[idx]);
 +    s_kept[idx] = scr;
++    s_kept_theme[idx] = s_active_theme_idx;
 +}
 +
 +/* Put a kept screen back on top of the stack host. NULL if there is none. */
@@ -209,6 +235,8 @@ index eab818e9bb30b0bbdcc2a944de44ccadf966f98c..ae6a783de44e3421530d2131b0036583
 +{
 +    int32_t idx = kept_index(fn);
 +    if(idx < 0 || !s_kept[idx]) return NULL;
++
++    if(s_kept_theme[idx] != s_active_theme_idx) kept_restyle((uint32_t)idx);
 +
 +    lv_obj_t * scr = s_kept[idx];
 +    s_kept[idx] = NULL;
@@ -219,8 +247,51 @@ index eab818e9bb30b0bbdcc2a944de44ccadf966f98c..ae6a783de44e3421530d2131b0036583
 +static void kept_free(void)
 +{
 +    lv_memzero(s_kept, sizeof(s_kept));
-+    if(s_kept_host && lv_obj_is_valid(s_kept_host)) lv_obj_delete(s_kept_host);
-+    s_kept_host = NULL;
++    for(uint32_t i = 0; i < APP_COUNT; i++) {
++        if(s_kept_host[i] && lv_obj_is_valid(s_kept_host[i])) lv_obj_delete(s_kept_host[i]);
++        s_kept_host[i] = NULL;
++    }
++}
++
++/* lv_obj_report_style_change() covers every screen of the display, and there is no
++ * call for a single tree. Move the hosts to the end of the screen list and cut
++ * them off; the caller puts the returned count back. */
++static uint32_t kept_hosts_hide(lv_display_t * disp)
++{
++    uint32_t screen_cnt = disp->screen_cnt;
++    uint32_t i = 0;
++    while(i < disp->screen_cnt) {
++        lv_obj_t * scr = disp->screens[i];
++        bool host = false;
++        for(uint32_t k = 0; k < APP_COUNT; k++) {
++            if(s_kept_host[k] == scr) host = true;
++        }
++        if(host) {
++            disp->screen_cnt--;
++            disp->screens[i] = disp->screens[disp->screen_cnt];
++            disp->screens[disp->screen_cnt] = scr;
++        }
++        else i++;
++    }
++    return screen_cnt;
++}
++
++/* The theme changed while the app was closed. Report it to this app only, with the
++ * same LVGL call as for the open screens: the light theme sets properties the dark
++ * one doesn't, so the style caches and draw sizes must follow too. */
++static void kept_restyle(uint32_t idx)
++{
++    lv_display_t * disp = lv_obj_get_display(s_kept_host[idx]);
++    lv_obj_t ** screens = disp->screens;
++    uint32_t screen_cnt = disp->screen_cnt;
++
++    lv_display_enable_invalidation(disp, false);    /* not visible yet */
++    disp->screens = &s_kept_host[idx];
++    disp->screen_cnt = 1;
++    lv_obj_report_style_change(NULL);
++    disp->screens = screens;
++    disp->screen_cnt = screen_cnt;
++    lv_display_enable_invalidation(disp, true);
 +}
 +
  static void screen_delete_timer_cb(lv_timer_t * timer)
