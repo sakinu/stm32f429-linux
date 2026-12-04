@@ -110,10 +110,10 @@ def main():
             r = sp.push_file(con, target, src, dest, idle_s=5)
             ok = (open(local, "rb").read() == open(src, "rb").read()
                   and os.stat(local).st_mode & 0o777 == mode)
-            detail = f"gz {r['gz']} B, {time.time() - t:.2f} s"
+            detail = f"{time.time() - t:.2f} s"
         except sp.Fail as e:
             ok, detail = False, str(e)
-        leftovers = [f for f in os.listdir(root) if f.startswith(".swdpush") or f.endswith(".swdpush-new")]
+        leftovers = [f for f in os.listdir(root) if f.endswith(".swdpush-new")]
         kept = existing is None or open(local, "rb").read() in (existing, open(src, "rb").read())
         good = ok == expect_ok and not leftovers and kept
         fails += not good
@@ -123,14 +123,15 @@ def main():
 
     case("empty", 0)
     case("one-byte", 1)
-    case("exact-chunk", chunk, gen="random")        # random data: gzip is a bit larger than one chunk
+    case("exact-chunk", chunk)
+    case("chunk-plus-one", chunk + 1)
     case("compressible-1mb", 1 << 20, gen="text", mode=0o644)
     case("random-3mb", 3 << 20)                     # about doom1.wad
     case("replaces-old", 5000, existing=b"old contents")
     case("corrupted-in-transit", 200000, expect_ok=False, corrupt=True, existing=b"keep me")
 
     # A host that dies mid-transfer: swdrecv must time out and remove its file.
-    out, rc = con.run(f"/root/bin/swdrecv -t 1 {sp.GZ} & busybox sleep 1")
+    out, rc = con.run("/root/bin/swdrecv -t 1 /root/.half & busybox sleep 1")
     pid = target.pid
     time.sleep(2.5)
     gone = not os.path.exists(f"/proc/{pid}") or open(f"/proc/{pid}/stat").read().split()[2] == "Z"
@@ -138,7 +139,7 @@ def main():
         os.waitpid(pid, os.WNOHANG)
     except ChildProcessError:
         pass
-    left = os.path.exists(os.path.join(root, ".swdpush.gz"))
+    left = os.path.exists(os.path.join(root, ".half"))
     good = gone and not left
     fails += not good
     print(f"{'ok  ' if good else 'FAIL'} {'host-dies':28s} swdrecv exited: {gone}, file removed: {not left}")

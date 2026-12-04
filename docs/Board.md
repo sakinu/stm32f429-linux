@@ -24,6 +24,7 @@
 | 在 prompt 送 Ctrl-D | PID 1 結束 → panic | 不要送 |
 | 前景執行會阻塞的程式 | 沒有 controlling tty，Ctrl-C 無效 | 加 `&`，用 `kill PID` 結束 |
 | 直接打 `ps`、`cat` | 沒有 applet symlink | `busybox ps`；`busybox --list` 看有哪些 |
+| `busybox zcat`、`gunzip` 等解壓 applet | 同樣呼叫 `setjmp`。即使在子行程，UsageFault 也讓 kernel 停在 `__invalid_entry`，整片板子卡死 | 在主機解壓，或傳未壓縮的檔案（`swdpush` 就是這樣） |
 
 ## 記憶體
 

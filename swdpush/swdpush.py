@@ -11,18 +11,19 @@ usage:
 Steps (see docs/RemoteUpdate.md):
   1. take the board lock /tmp/stm32-board.lock
   2. reset the board through the ST-Link and wait for the shell   (--no-reset: skip)
-  3. per file: gzip it, start /root/bin/swdrecv on the board, write the .gz into
-     swdrecv's RAM buffers over SWD, unpack it on the board next to DEST, check
-     the cksum, then rename it over DEST
+  3. per file: start /root/bin/swdrecv on the board, write the file into its RAM
+     buffers over SWD (it writes them next to DEST), check the cksum, then
+     rename it over DEST. No compression: busybox zcat calls setjmp, which
+     hangs this board (docs/RemoteUpdate.md)
   4. reset again, so the next run starts from fresh memory       (--no-final-reset: skip)
 
-Needs /root/bin/swdrecv on the SD card (one last `make sdcard`), and the local
+Needs /root/bin/swdrecv on the SD card (swdpush/install_uart.py or make sdcard), and the local
 tools/board.py and tools/uart.py of the main checkout (console and reset).
 
 Exit codes: 0 ok, 2 usage, 3 transfer or checksum failed, 5 console/reset
 failed, 6 board or ST-Link busy.
 """
-import argparse, fcntl, gzip, os, re, shlex, socket, subprocess, sys, tempfile, time
+import argparse, fcntl, os, re, shlex, socket, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -36,7 +37,6 @@ ST_RECEIVING, ST_DONE, ST_ERROR = 1, 2, 3
 BOARD_LOCK = "/tmp/stm32-board.lock"     # whole session: reset + transfer + reset
 STLINK_LOCK = "/tmp/swoprof.lock"        # the ST-Link, shared with swoprof/screenshot/reset
 TCL_PORT = 6666
-GZ = "/root/.swdpush.gz"
 
 
 class Fail(Exception):
@@ -155,11 +155,12 @@ def host_cksum(path):
 def push_file(con, target, src, dest, idle_s=30):
     """con: .run(cmd, timeout) -> (output, rc); target: memory access."""
     raw = open(src, "rb").read()
-    gz = gzip.compress(raw, 9, mtime=0)
     mode = os.stat(src).st_mode & 0o777
     want = host_cksum(src)
+    new = dest + ".swdpush-new"
+    q = shlex.quote
 
-    out, rc = con.run(f"/root/bin/swdrecv -t {idle_s:g} {GZ} & busybox sleep 1", timeout=10)
+    out, rc = con.run(f"/root/bin/swdrecv -t {idle_s:g} {q(new)} & busybox sleep 1", timeout=10)
     ctl, pid = parse_ctl(out)
     w = lambda i: ctl + 4 * i                       # noqa: E731
     head = target.read_words(ctl, W_SLOT0 + 4 * 2)
@@ -170,7 +171,7 @@ def push_file(con, target, src, dest, idle_s=30):
     addr = [slots[4 * i + S_ADDR_LO] | slots[4 * i + S_ADDR_HI] << 32 for i in range(nslot)]
 
     t0 = time.time()
-    pieces = [gz[i:i + chunk] for i in range(0, len(gz), chunk)]
+    pieces = [raw[i:i + chunk] for i in range(0, len(raw), chunk)]
     for k, piece in enumerate(pieces, 1):
         i = (k - 1) % nslot
         seq = w(W_SLOT0 + 4 * i + S_SEQ)
@@ -195,23 +196,20 @@ def push_file(con, target, src, dest, idle_s=30):
             raise Fail(3, f"swdrecv failed (state {state}, errno {err})")
         time.sleep(0.05)
     t_swd = time.time() - t0
-    if got != len(gz):
-        raise Fail(3, f"swdrecv wrote {got} of {len(gz)} bytes")
+    if got != len(raw):
+        raise Fail(3, f"swdrecv wrote {got} of {len(raw)} bytes")
 
-    new = dest + ".swdpush-new"
-    q = shlex.quote
-    out, rc = con.run(f"busybox zcat {GZ} > {q(new)} && busybox chmod {mode:o} {q(new)} && "
-                      f"busybox cksum {q(new)}", timeout=120)
-    # Check the cksum line, not just the status: an unpack error need not fail.
+    out, rc = con.run(f"busybox chmod {mode:o} {q(new)} && busybox cksum {q(new)}", timeout=120)
+    # Check the cksum line itself, not only the exit status.
     m = re.search(r"^(\d+) (\d+) ", out, re.M)
     got_ck = (int(m[1]), int(m[2])) if m else None
     if rc != 0 or got_ck != want:
-        con.run(f"busybox rm -f {GZ} {q(new)}", timeout=10)
+        con.run(f"busybox rm -f {q(new)}", timeout=10)
         raise Fail(3, f"checksum mismatch for {dest}: board {out.strip()[-120:]!r}, host {want[0]} {want[1]}")
-    out, rc = con.run(f"busybox mv {q(new)} {q(dest)} && busybox rm {GZ} && busybox sync", timeout=60)
+    out, rc = con.run(f"busybox mv {q(new)} {q(dest)} && busybox sync", timeout=60)
     if rc != 0:
         raise Fail(3, f"could not replace {dest}: {out.strip()[-200:]}")
-    return {"bytes": len(raw), "gz": len(gz), "swd_s": t_swd, "cksum": want[0]}
+    return {"bytes": len(raw), "swd_s": t_swd, "cksum": want[0]}
 
 
 # ---------------------------------------------------------------- board session
@@ -293,15 +291,15 @@ def main():
             con.connect()
         out, rc = con.run("busybox ls /root/bin/swdrecv")
         if rc:
-            raise Fail(5, "/root/bin/swdrecv is missing: install it once with `make sdcard`")
+            raise Fail(5, "/root/bin/swdrecv is missing: install it once with swdpush/install_uart.py (docs/RemoteUpdate.md)")
 
         stlink = flock(STLINK_LOCK, "the ST-Link")
         target = OpenOCDTarget(checkout)
         try:
             for src, dest in pairs:
                 r = push_file(con, target, src, dest)
-                log(f"{dest}: {r['bytes']} B (gzip {r['gz']} B) over SWD in {r['swd_s']:.1f} s "
-                    f"= {r['gz'] / 1024 / max(r['swd_s'], 1e-3):.0f} KiB/s, cksum {r['cksum']} ok")
+                log(f"{dest}: {r['bytes']} B over SWD in {r['swd_s']:.1f} s "
+                    f"= {r['bytes'] / 1024 / max(r['swd_s'], 1e-3):.0f} KiB/s, cksum {r['cksum']} ok")
         finally:
             target.close()
             stlink.close()
