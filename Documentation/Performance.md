@@ -108,3 +108,30 @@
 - **display 事件：** `lv_event_send` 加 `lv_array_at` 約 0.37 s。推測來自標記排版時送的
   `LV_EVENT_REFR_REQUEST`，同樣會逐一檢查 label 的回呼；要再省得改 LVGL 核心。
 - **其餘：** 文字量測、樣式查詢、字形點陣化和繪圖。
+
+
+### 換主題的剩餘時間與配置（`42f6517`，SWO 與主機）
+
+全部 App 常駐，在 Settings → Display 由 Olive 換成 Dark。觸控注入結束後忙碌約 1.18 s，
+原始資料在 `perf/swo-theme-42f6517.txt`：
+
+| 類別 | 時間 | 占比 |
+|---|---|---|
+| display 事件分派（`lv_event_send`、`lv_array_at`） | 約 420 ms | 35% |
+| 文字量測與 label 排版 | 約 185 ms | 16% |
+| kernel（計時中斷、排程等） | 約 180 ms | 15% |
+| 樣式查詢 | 約 140 ms | 12% |
+| 物件事件與其他 | 約 120 ms | 10% |
+| 繪圖與字形點陣化 | 約 80 ms | 7% |
+| 模糊走訪、排版、主迴圈 | 約 60 ms | 5% |
+
+- **display 事件分派：** 主機上每次換主題，`lv_obj_mark_layout_as_dirty()` 送出 1452 次
+  `LV_EVENT_REFR_REQUEST`。每次都逐一檢查 display 上的回呼，共 63,654 次；回呼大多是等排版的 label
+  各自註冊的 `update_layout_completed_cb`，所以成本隨 label 數平方成長。只在螢幕第一次標記時送出，
+  主機上可降到 5 次、檢查 10 次（原型，未提交、未上板）。主機太快，量不出時間差。
+- **配置：** 主機上每次換主題 354 次 alloc/realloc，約 13.9 KB，換完大多釋放：
+  - 280 次是 `lv_theme_default_init()` 重設 LVGL 預設主題的樣式，每個屬性 realloc 一次。
+  - 46 次是 label 在 display 註冊回呼（同上）。
+  - 其餘是 grid 與 flex 排版的暫存。
+- 換主題後的重畫與平常整頁重畫的配置相同（每次 188 次），主要是 draw task 和字形快取。字形快取
+  每次整頁重畫都要重新點陣化約 21 個字形。
