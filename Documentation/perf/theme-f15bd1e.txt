@@ -1,0 +1,29 @@
+home             used 416248 in 3035  free 355856 in  79  biggest 271728  frag 0.236  cur_used 416248  max_used 420404  (try 1)
+MemFree before 2024
+display page     used 181652 in 3023  free 590488 in  82  biggest 505984  frag 0.143  cur_used 181652  max_used 420404  (try 1)
+start theme Olive
+0 Dark tap window 1.31s changes at [1.85] samples/s 53
+1 Dark           used 181812 in 3030  free 590440 in  47  biggest 505984  frag 0.143  cur_used 181812  max_used 420404  (try 1)
+1 Olive tap window 1.31s changes at [1.85] samples/s 54
+2 Olive          used 181864 in 3030  free 590380 in  49  biggest 505984  frag 0.143  cur_used 181864  max_used 420404  (try 1)
+2 Dark tap window 1.31s changes at [1.85] samples/s 56
+3 Dark           used 181796 in 3030  free 590452 in  48  biggest 505984  frag 0.143  cur_used 181796  max_used 420404  (try 1)
+3 Olive tap window 1.31s changes at [1.86] samples/s 55
+4 Olive          used 181828 in 3030  free 590412 in  50  biggest 505984  frag 0.143  cur_used 181828  max_used 420404  (try 1)
+4 Dark tap window 1.31s changes at [1.86] samples/s 54
+5 Dark           used 181776 in 3030  free 590468 in  49  biggest 505984  frag 0.143  cur_used 181776  max_used 420404  (try 1)
+5 Olive tap window 1.31s changes at [1.86] samples/s 52
+6 Olive          used 181840 in 3030  free 590384 in  54  biggest 505984  frag 0.143  cur_used 181840  max_used 420404  (try 1)
+6 Dark tap window 1.31s changes at [1.86] samples/s 54
+7 Dark           used 181812 in 3030  free 590428 in  50  biggest 505984  frag 0.143  cur_used 181812  max_used 420404  (try 1)
+7 Olive tap window 1.31s changes at [1.87] samples/s 53
+8 Olive          used 181784 in 3030  free 590448 in  52  biggest 505984  frag 0.143  cur_used 181784  max_used 420404  (try 1)
+8 Dark tap window 1.31s changes at [1.83] samples/s 55
+9 Dark           used 181716 in 3030  free 590516 in  52  biggest 505984  frag 0.143  cur_used 181716  max_used 420404  (try 1)
+9 Olive tap window 1.31s changes at [1.86] samples/s 57
+10 Olive         used 181796 in 3030  free 590448 in  49  biggest 505984  frag 0.143  cur_used 181796  max_used 420404  (try 1)
+switched 10
+MemFree after 2032
+settle s: n=10 median 1.86 min 1.83 max 1.87
+home after       used 416336 in 3041  free 355872 in  47  biggest 271728  frag 0.236  cur_used 416336  max_used 420472  (try 1)
+script time 124 s
