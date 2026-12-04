@@ -3,7 +3,7 @@
 這份文件回答一個問題：**「我改了 X，接下來要跑什麼指令？」**
 架構背景、目錄結構請先看 `Architecture.md`；patch 的產生與發布流程請見 `Patches.md`；
 在板子上操作與除錯請見 `Board.md`。
-各版本的效能紀錄請見 `Performance.md`。
+目前的效能現況請見 `Performance.md`；各版本的歷史紀錄在 `perf-log` 分支。
 
 所有指令預設從 repo 根目錄執行。
 
@@ -127,7 +127,7 @@ make doom-rebuild
 
 跟 cellphone 一樣，改完要跑 `make rootfs-ext2` 才會進 SD 卡 image。
 
-### 5. `datasheet/`、`Documentation/`、`README.md` 等純文件
+### 5. `datasheet/`、`docs/`、`README.md` 等純文件
 
 不影響任何建置產物，改完不用跑任何腳本。
 

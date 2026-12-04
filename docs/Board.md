@@ -53,7 +53,7 @@
 | 一次 stack spill | 約 48 cycles，相當於 20 bytes 指令 |
 | DOOM 繪圖迴圈搬到內部 SRAM，加上區域變數化 | timedemo 5.64 → 9.35 fps |
 
-cellphone 換主題、桌面滑動與 heap 的各版本數字、量法和分析見 `Performance.md`。
+cellphone 換主題、桌面滑動與 heap 的現況、量法和分析見 `Performance.md`，各版本的歷史紀錄在 `perf-log` 分支。
 
 - 動畫中的畫面截圖會有橫線，LCD 上沒有：讀一張約 3.5 s，期間 buffer 已翻頁很多次，讀到的是
   還沒畫完的後台 buffer。先暫停 CPU 再讀就不會有。

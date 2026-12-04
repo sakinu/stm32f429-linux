@@ -180,7 +180,7 @@ steps:
    `git add doomgeneric` 並 commit，否則 CI 建置的是舊版。指標指到沒 push 的 commit，
    別人會 clone 失敗。
 4. `tools/`、`knowledge/`、`profiles/`、`meeting/`、`datasheet/`、`AGENTS.md`、`.claude/`
-   都在 `.gitignore` 裡，不會隨 repo 發布；要公開的資訊寫進 `Documentation/`。
+   都在 `.gitignore` 裡，不會隨 repo 發布；要公開的資訊寫進 `docs/`。
 
 ## 外部原始碼怎麼固定版本
 

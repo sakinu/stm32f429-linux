@@ -1,3 +1,0 @@
-home             used 418060 in 3071  free 354136 in  20  biggest 213724  frag 0.396  cur_used 418060  max_used 422200  (try 1)
-photo viewer     used 559784 in 3189  free 211948 in  18  biggest 117212  frag 0.447  cur_used 559748  max_used 576752  (try 1)
-home             used 418672 in 3067  free 353532 in  22  biggest 213724  frag 0.395  cur_used 418672  max_used 576752  (try 1)
