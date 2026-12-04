@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Fri, 4 Dec 2026 22:02:06 +0800
+Subject: [PATCH] fix(cellphone): drop the camera's skewed road and glare
+
+- the SW renderer cannot draw skew, so their transform layer was never
+  blended and its draw tasks leaked, ~530 B per camera open
+- the preview looks the same, and no 39-93 KB layer is allocated
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ demos/cellphone/lv_demo_cellphone_camera.c | 32 ++--------------------
+ 1 file changed, 3 insertions(+), 29 deletions(-)
+
+diff --git a/demos/cellphone/lv_demo_cellphone_camera.c b/demos/cellphone/lv_demo_cellphone_camera.c
+index 402e9c890757f94f773c4ff32698f5996f947923..98e75ed34eef610aca4e574ad692aa84eb333cd1 100644
+--- a/demos/cellphone/lv_demo_cellphone_camera.c
++++ b/demos/cellphone/lv_demo_cellphone_camera.c
+@@ -54,7 +54,7 @@ lv_obj_t * cellphone_camera_create(lv_obj_t * parent)
+     lv_obj_set_style_pad_all(viewfinder, 0, 0);
+     lv_obj_clear_flag(viewfinder, LV_OBJ_FLAG_SCROLLABLE);
+ 
+-    /* Scenic scene layers: sky, distant ridge, near ridge, road, subject.
++    /* Scenic scene layers: sky, distant ridge, near ridge, ground, subject.
+      * Geometry-only so the demo gets a richer camera preview without image assets. */
+     lv_obj_t * ridge_far = cellphone_obj_fill(viewfinder, lv_color_hex(0x607d8b));
+     lv_obj_set_size(ridge_far, vf_w + 24, vf_h / 3);
+@@ -74,22 +74,8 @@ lv_obj_t * cellphone_camera_create(lv_obj_t * parent)
+     lv_obj_set_style_radius(ground, 0, 0);
+     lv_obj_remove_flag(ground, LV_OBJ_FLAG_CLICKABLE);
+ 
+-    lv_obj_t * road = cellphone_obj_fill(viewfinder, lv_color_hex(0x37474f));
+-    lv_obj_set_size(road, vf_w / 2, vf_h / 3 + 18);
+-    lv_obj_align(road, LV_ALIGN_BOTTOM_MID, 0, 18);
+-    /* Skew is degrees; tan(angle) is the per-row horizontal offset. Keep the
+-     * angle small or the bounding box explodes (e.g. 80deg ~= 5.6x height) and
+-     * forces a transform layer, which is expensive on the 76 KiB MCU profile. */
+-    lv_obj_set_style_transform_skew_x(road, -12, 0);
+-    lv_obj_set_style_radius(road, 10, 0);
+-    lv_obj_remove_flag(road, LV_OBJ_FLAG_CLICKABLE);
+-
+-    lv_obj_t * road_line = cellphone_obj_fill(road, lv_color_hex(0xfff59d));
+-    lv_obj_set_size(road_line, 4, vf_h / 5);
+-    lv_obj_align(road_line, LV_ALIGN_TOP_MID, 0, 18);
+-    lv_obj_set_style_radius(road_line, LV_RADIUS_CIRCLE, 0);
+-    lv_obj_remove_flag(road_line, LV_OBJ_FLAG_CLICKABLE);
+-
++    /* No skewed road or glare: the SW renderer cannot draw skew, so their
++     * transform layer was dropped unblended and its draw tasks leaked. */
+     lv_obj_t * subject = cellphone_obj_fill(viewfinder, lv_color_hex(0xff7043));
+     lv_obj_set_size(subject, 34, 52);
+     lv_obj_align(subject, LV_ALIGN_CENTER, 28, 24);
+@@ -102,18 +88,6 @@ lv_obj_t * cellphone_camera_create(lv_obj_t * parent)
+     lv_obj_set_style_radius(subject_head, LV_RADIUS_CIRCLE, 0);
+     lv_obj_remove_flag(subject_head, LV_OBJ_FLAG_CLICKABLE);
+ 
+-    lv_obj_t * glare = cellphone_obj_bare(viewfinder);
+-    lv_obj_set_size(glare, vf_w / 2, vf_h - 24);
+-    lv_obj_align(glare, LV_ALIGN_LEFT_MID, 12, 0);
+-    lv_obj_set_style_bg_color(glare, lv_color_white(), 0);
+-    lv_obj_set_style_bg_grad_color(glare, lv_color_white(), 0);
+-    lv_obj_set_style_bg_grad_dir(glare, LV_GRAD_DIR_HOR, 0);
+-    lv_obj_set_style_bg_opa(glare, LV_OPA_10, 0);
+-    lv_obj_set_style_radius(glare, 18, 0);
+-    lv_obj_set_style_transform_skew_x(glare, -10, 0);
+-    lv_obj_set_style_border_width(glare, 0, 0);
+-    lv_obj_remove_flag(glare, LV_OBJ_FLAG_CLICKABLE);
+-
+     /* Top overlay chips */
+     lv_obj_t * hdr = cellphone_obj_bare(viewfinder);
+     lv_obj_set_size(hdr, vf_w - 16, LV_SIZE_CONTENT);

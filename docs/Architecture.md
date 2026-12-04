@@ -41,7 +41,7 @@ stm32f429-linux/
 │
 ├── cellphone/                 # LVGL「手機模擬器」App（見下方「顯示與圖形架構」）
 │   ├── cellphone-build.sh
-│   ├── 0001~0013-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
+│   ├── 0001~0014-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
 │   ├── lv_port_linux/         # 每次 full build 都會重新 clone 出來的上游樹（固定 commit，.gitignore）
 │   └── tslib/                 # 觸控輸入函式庫（從上游 clone 固定 commit，建置後快取，.gitignore）
 │
@@ -137,8 +137,8 @@ STM32F427xx 也有）這兩顆圖形相關硬體週邊（詳見 `datasheet/DS_st
 ## cellphone App 架構
 
 `cellphone/` 本身**不是**這個 repo 直接維護原始碼，而是每次「完整建置」時去
-clone 作者自己 fork 的 `lv_port_linux`（`cellphone` 分支）、再用 `git am` 依序疊上 14 個
-patch（lvgl 11 個、port 3 個，各是一個 commit）：
+clone 作者自己 fork 的 `lv_port_linux`（`cellphone` 分支）、再用 `git am` 依序疊上 15 個
+patch（lvgl 12 個、port 3 個，各是一個 commit）：
 
 | Patch | 內容 |
 |---|---|
@@ -154,6 +154,7 @@ patch（lvgl 11 個、port 3 個，各是一個 commit）：
 | `0011` (lvgl) | LVGL 核心：螢幕已標記需要排版時，不再重複送 `LV_EVENT_REFR_REQUEST`（換主題時每次都要掃過所有 label 的回呼） |
 | `0012` (lvgl) | 文字大小：Settings → Display 可選 Normal 或 Small（各字級小一號，圖示與版面不變），字型原地重建 |
 | `0013` (lvgl) | 外框（狀態列、導覽列、標題列、桌面、鍵盤、鎖定畫面、遊戲等）固定 Normal 字級，內容跟著文字大小；新增 Large、X-Large |
+| `0014` (lvgl) | Camera 拿掉傾斜的道路與反光：SW 繪圖不支援 skew，它們的 transform layer 從未畫出，draw task 每次開啟漏約 530 B |
 
 計時／診斷用的程式不在這個系列裡，放在主 repo 的 `profiling` 分支
 （`cellphone/profiling/`，用 `profiling.sh apply|remove` 套用或移除）。
