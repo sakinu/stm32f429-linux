@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Fri, 4 Dec 2026 12:10:17 +0800
+Subject: [PATCH] fix(obj_pos): request the refresh once per layout pass
+
+- problem: lv_obj_mark_layout_as_dirty() sent LV_EVENT_REFR_REQUEST for every
+  object, and each send walks every display event callback (one per label
+  waiting for its text layout), so restyling a screen cost labels x objects
+- skip the request when the screen is already marked: the one sent then has
+  woken the refresh timer and the layout has not run since
+- host: theme switch 1.95 -> 1.35 ms, first open of 12 apps 16.7 -> 14.4 ms;
+  screenshots identical
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ src/core/lv_obj_pos.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/src/core/lv_obj_pos.c b/src/core/lv_obj_pos.c
+index 4dfbb3124c3b9e9f8253c1f8dfb0e104654ddcf6..08f2ec815d0fa4cb8aa4cf9cee4379b115c2ea4d 100644
+--- a/src/core/lv_obj_pos.c
++++ b/src/core/lv_obj_pos.c
+@@ -385,8 +385,11 @@ void lv_obj_mark_layout_as_dirty(lv_obj_t * obj)
+ 
+     obj->layout_inv = 1;
+ 
+-    /*Mark the screen as dirty too to mark that there is something to do on this screen*/
++    /*Mark the screen as dirty too to mark that there is something to do on this screen.
++     *If it is already marked, the refresh was requested then and the layout has not run since:
++     *requesting it again only walks every display event callback for nothing.*/
+     lv_obj_t * scr = lv_obj_get_screen(obj);
++    if(scr->scr_layout_inv) return;
+     scr->scr_layout_inv = 1;
+ 
+     /*Make the display refreshing*/
