@@ -1,0 +1,136 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Sat, 5 Dec 2026 00:15:51 +0800
+Subject: [PATCH] feat(cellphone): draw the camera road and glare as triangles
+
+- the leaning shapes the skew meant, as a rectangle and two triangles
+- no transform layer; board: camera reopen +35 ms, glare most of it
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ demos/cellphone/lv_demo_cellphone_camera.c | 86 +++++++++++++++++++++-
+ 1 file changed, 83 insertions(+), 3 deletions(-)
+
+diff --git a/demos/cellphone/lv_demo_cellphone_camera.c b/demos/cellphone/lv_demo_cellphone_camera.c
+index 98e75ed34eef610aca4e574ad692aa84eb333cd1..9c90a319c05e9dc8e0c4a1f2cc1d15ec136d5bbb 100644
+--- a/demos/cellphone/lv_demo_cellphone_camera.c
++++ b/demos/cellphone/lv_demo_cellphone_camera.c
+@@ -23,6 +23,25 @@
+ static lv_obj_t * overlay_chip_create(lv_obj_t * parent, const char * text,
+                                       lv_color_t bg, lv_color_t fg);
+ static void focus_brackets_draw_cb(lv_event_t * e);
++
++/* A parallelogram whose bottom edge is `shift` px left of its top edge, as a
++ * skew_x around the top left corner would draw it. The object covers its
++ * bounding box; the shape is a rectangle and two triangles that meet at
++ * vertical edges, so a translucent fill has no seam. */
++typedef struct {
++    lv_obj_t * obj;
++    lv_color_t color;
++    lv_opa_t opa;
++    int32_t w;              /* width of one row */
++    int32_t shift;
++    bool line;              /* road: center line */
++} slant_t;
++
++static slant_t s_road = { .color = LV_COLOR_MAKE(0x37, 0x47, 0x4f), .opa = LV_OPA_COVER, .line = true };
++static slant_t s_glare = { .color = LV_COLOR_MAKE(0xff, 0xff, 0xff), .opa = LV_OPA_10 };
++
++static void slant_draw_cb(lv_event_t * e);
++static void slant_create(lv_obj_t * parent, slant_t * s, int32_t w, int32_t h, int32_t deg);
+ static void shutter_click_cb(lv_event_t * e);
+ static void ev_label_size_cb(lv_event_t * e);
+ 
+@@ -54,7 +73,7 @@ lv_obj_t * cellphone_camera_create(lv_obj_t * parent)
+     lv_obj_set_style_pad_all(viewfinder, 0, 0);
+     lv_obj_clear_flag(viewfinder, LV_OBJ_FLAG_SCROLLABLE);
+ 
+-    /* Scenic scene layers: sky, distant ridge, near ridge, ground, subject.
++    /* Scenic scene layers: sky, distant ridge, near ridge, road, subject.
+      * Geometry-only so the demo gets a richer camera preview without image assets. */
+     lv_obj_t * ridge_far = cellphone_obj_fill(viewfinder, lv_color_hex(0x607d8b));
+     lv_obj_set_size(ridge_far, vf_w + 24, vf_h / 3);
+@@ -74,8 +93,10 @@ lv_obj_t * cellphone_camera_create(lv_obj_t * parent)
+     lv_obj_set_style_radius(ground, 0, 0);
+     lv_obj_remove_flag(ground, LV_OBJ_FLAG_CLICKABLE);
+ 
+-    /* No skewed road or glare: the SW renderer cannot draw skew, so their
+-     * transform layer was dropped unblended and its draw tasks leaked. */
++    /* Road and glare lean like a skew_x of -12 and -10 degrees, but are drawn
++     * as triangles: the SW renderer cannot draw a skew transform layer. */
++    slant_create(viewfinder, &s_road, vf_w / 2, vf_h / 3 + 18, 12);
++    lv_obj_align(s_road.obj, LV_ALIGN_BOTTOM_MID, -s_road.shift / 2, 18);
+     lv_obj_t * subject = cellphone_obj_fill(viewfinder, lv_color_hex(0xff7043));
+     lv_obj_set_size(subject, 34, 52);
+     lv_obj_align(subject, LV_ALIGN_CENTER, 28, 24);
+@@ -88,6 +109,9 @@ lv_obj_t * cellphone_camera_create(lv_obj_t * parent)
+     lv_obj_set_style_radius(subject_head, LV_RADIUS_CIRCLE, 0);
+     lv_obj_remove_flag(subject_head, LV_OBJ_FLAG_CLICKABLE);
+ 
++    slant_create(viewfinder, &s_glare, vf_w / 2, vf_h - 24, 10);
++    lv_obj_align(s_glare.obj, LV_ALIGN_LEFT_MID, 12 - s_glare.shift, 0);
++
+     /* Top overlay chips */
+     lv_obj_t * hdr = cellphone_obj_bare(viewfinder);
+     lv_obj_set_size(hdr, vf_w - 16, LV_SIZE_CONTENT);
+@@ -262,4 +286,60 @@ static void ev_label_size_cb(lv_event_t * e)
+     lv_obj_align_to(lv_event_get_target(e), lv_event_get_user_data(e), LV_ALIGN_OUT_BOTTOM_MID, 0, 10);
+ }
+ 
++/* tan(deg) * h for the small angles used here, in integers */
++static void slant_create(lv_obj_t * parent, slant_t * s, int32_t w, int32_t h, int32_t deg)
++{
++    s->w = w;
++    s->shift = (int32_t)(h * lv_trigo_sin((int16_t)deg) / lv_trigo_cos((int16_t)deg));
++    s->obj = cellphone_obj_bare(parent);
++    lv_obj_set_size(s->obj, w + s->shift, h);
++    lv_obj_remove_flag(s->obj, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_add_event_cb(s->obj, slant_draw_cb, LV_EVENT_DRAW_MAIN, s);
++}
++
++static void slant_draw_cb(lv_event_t * e)
++{
++    const slant_t * s = lv_event_get_user_data(e);
++    lv_layer_t * layer = lv_event_get_layer(e);
++    lv_area_t c;
++    lv_obj_get_coords(s->obj, &c);
++    int32_t x0 = c.x1, y0 = c.y1, y1 = c.y2 + 1, d = s->shift;
++
++    lv_draw_triangle_dsc_t t;
++    lv_draw_triangle_dsc_init(&t);
++    t.color = s->color;
++    t.opa = s->opa;
++    /* left: top left corner down to the bottom left corner */
++    t.p[0].x = x0 + d; t.p[0].y = y0;
++    t.p[1].x = x0 + d; t.p[1].y = y1;
++    t.p[2].x = x0;     t.p[2].y = y1;
++    lv_draw_triangle(layer, &t);
++    /* right: top right corner down to the bottom right corner */
++    t.p[0].x = x0 + s->w;     t.p[0].y = y0;
++    t.p[1].x = x0 + d + s->w; t.p[1].y = y0;
++    t.p[2].x = x0 + s->w;     t.p[2].y = y1;
++    lv_draw_triangle(layer, &t);
++
++    lv_draw_rect_dsc_t r;
++    lv_draw_rect_dsc_init(&r);
++    r.bg_color = s->color;
++    r.bg_opa = s->opa;
++    lv_area_t mid = { x0 + d, y0, x0 + s->w - 1, y1 - 1 };
++    lv_draw_rect(layer, &r, &mid);
++
++    if(s->line) {
++        /* 4 px center line from 18 px below the top, a fifth of the viewfinder
++         * high (h = vf_h / 3 + 18, so vf_h / 5 = (h - 18) * 3 / 5) */
++        int32_t h = y1 - y0, ly0 = 18, ly1 = 18 + (h - 18) * 3 / 5;
++        lv_draw_line_dsc_t l;
++        lv_draw_line_dsc_init(&l);
++        l.color = lv_color_hex(0xfff59d);
++        l.width = 4;
++        l.round_start = l.round_end = 1;
++        l.p1.x = x0 + d + s->w / 2 - d * ly0 / h; l.p1.y = y0 + ly0 + 2;
++        l.p2.x = x0 + d + s->w / 2 - d * ly1 / h; l.p2.y = y0 + ly1 - 2;
++        lv_draw_line(layer, &l);
++    }
++}
++
+ #endif /* LV_USE_DEMO_CELLPHONE */
