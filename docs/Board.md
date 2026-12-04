@@ -43,6 +43,8 @@
 - 讀報告時先看 sleep 比例：比例高代表在等 I/O、SD 或 vsync，優化程式碼沒有用。低於約 1%
   的項目是雜訊。
 - 經 SWD 讀 framebuffer 很慢（約 45 KiB/s），畫面更新中的截圖可能撕裂。
+- SWD 也能寫 RAM：`swdpush/` 用它把檔案傳進板上的 `swdrecv`，不必拔 SD 卡（見 `RemoteUpdate.md`）。
+  板子可經 ST-Link 拉 NRST 遠端重開，但無法遠端斷電。
 
 ## 效能事實（實測）
 

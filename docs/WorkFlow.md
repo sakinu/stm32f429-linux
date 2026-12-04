@@ -2,7 +2,7 @@
 
 這份文件回答一個問題：**「我改了 X，接下來要跑什麼指令？」**
 架構背景、目錄結構請先看 `Architecture.md`；patch 的產生與發布流程請見 `Patches.md`；
-在板子上操作與除錯請見 `Board.md`。
+在板子上操作與除錯請見 `Board.md`；不拔卡更新 SD 卡上的程式請見 `RemoteUpdate.md`。
 目前的效能現況請見 `Performance.md`；各版本的歷史紀錄在 `perf-log` 分支。
 
 所有指令預設從 repo 根目錄執行。
@@ -170,6 +170,14 @@ make sdcard SDCARD_DEV=/dev/sdX1
 沒有預設值，也會拒絕整顆磁碟與主機的系統碟。若 `rootfs-ext2/` 曾用 root 建過，一般使用者
 會刪不掉，改用 `sudo make sdcard …`。
 
+**只換 SD 卡上的幾個檔案時不必拔卡：** SD 卡上已有 `/root/bin/swdrecv` 之後，可以經 ST-Link 傳檔，
+詳見 `RemoteUpdate.md`：
+
+```sh
+make cellphone-rebuild
+make push FILES="cellphone/build/bin/lvglsim"
+```
+
 ## 常用組合速查表
 
 | 改了什麼 | 跑什麼 |
@@ -185,6 +193,7 @@ make sdcard SDCARD_DEV=/dev/sdX1
 | 只想重新打包 SD 卡 image（binary 沒變） | `make rootfs-ext2` |
 | 燒錄內部 flash | `make flash` |
 | 重新打包並燒錄 SD 卡 | `make sdcard SDCARD_DEV=/dev/sdX1` |
+| 不拔卡更換 SD 卡上的檔案 | `make push FILES="cellphone/build/bin/lvglsim"`（見 `RemoteUpdate.md`） |
 | 建置完想驗收 | `./check.sh` |
 
 ## 常見誤區
