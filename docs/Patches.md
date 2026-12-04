@@ -80,7 +80,7 @@ kernel fails ...
 只有 `Subject:` + 說明文字 + `---` + diff，沒有 From/SHA/Date。純手寫，說明本身就是
 patch 的主要價值（記錄為什麼需要它）。
 
-### 5. `doomgeneric/`（6 個）與 `cellphone/`（13 個）
+### 5. `doomgeneric/`（6 個）與 `cellphone/`（14 個）
 
 **doomgeneric** 是純 `git diff`，沒有 header，第一行就是 `diff --git`。規則：每個 commit 在改原始碼的同時，新增一個等於
 `git diff <commit>~1 <commit> -- doomgeneric/` 的 patch 檔。
@@ -187,7 +187,7 @@ steps:
 | 目錄 | 機制 | 更新方式 |
 |---|---|---|
 | `doomgeneric/` | git submodule | 見上面第 3 點 |
-| `cellphone/lv_port_linux/` | `cellphone-build.sh` 的 `LV_PORT_COMMIT` | 改 commit，確認 13 個 patch 仍套得上 |
+| `cellphone/lv_port_linux/` | `cellphone-build.sh` 的 `LV_PORT_COMMIT` | 改 commit，確認 14 個 patch 仍套得上 |
 | `cellphone/tslib/` | `cellphone-build.sh` 的 `TSLIB_COMMIT` | 改 commit，刪掉 `cellphone/build/lib/libts.so.0` 後重建 |
 
 後兩個不用 submodule，因為 build script 會刪掉重新 clone 並套 patch，和 submodule 衝突。
