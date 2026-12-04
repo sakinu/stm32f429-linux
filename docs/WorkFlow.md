@@ -204,6 +204,12 @@ make push FILES="cellphone/build/bin/lvglsim"
 - **改完 cellphone/doom 原始碼，忘記跑 `make rootfs-ext2`**：`cellphone-rebuild`
   / `doom-rebuild` 只更新 `cellphone/build/bin/` 底下的 binary，SD 卡 image
   （`rootfs-ext2.img`）不會自動重新打包。
+- **改了 `patches/musl/*.patch`**：同樣不會自動重新套用。只換 musl 不必重建整個 buildroot：
+  把新 patch 複製到 `buildroot-2026.02/package/musl/`，跑
+  `make -C buildroot-2026.02 musl-dirclean musl`，再 `make -o cellphone initromfs` 重新打包 romfs
+  （`-o cellphone` 跳過 cellphone 的重新 clone），最後 `make flash`。程式都是動態連結 libc，
+  busybox、lvglsim 不用重編。燒錄前可以把新的 `libc.so` 放到 SD 卡，用
+  `-Wl,-dynamic-linker,/root/<目錄>/libc.so` 連結測試程式，先在板上試新的 libc。
 - **改了 `patches/linux/*.patch` 卻直接 `make build`**：`build` 不會重新套用
   patch，它只是對已經解壓/套過 patch 的 `buildroot-2026.02/` 樹跑編譯。要先
   `rm -rf buildroot-2026.02 && make fetch`。

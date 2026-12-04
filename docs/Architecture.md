@@ -111,7 +111,7 @@ busybox、各種 lib）。編出來的交叉編譯工具鏈固定在
 `buildroot-2026.02/output/host/bin/arm-linux-gcc`，`cellphone-build.sh` 和
 `doom-build.sh` 都直接假設這條路徑已經存在。
 
-`musl` 的 patch 特別多（`patches/musl/0007~0024`），因為這個 target 用的是
+`musl` 的 patch 特別多（`patches/musl/0007~0026`），因為這個 target 用的是
 **FDPIC 動態連結**（no-MMU 平台上做位置無關動態連結的機制），這部分是 musl 上游
 還不完整支援、需要大量修補的地方。
 

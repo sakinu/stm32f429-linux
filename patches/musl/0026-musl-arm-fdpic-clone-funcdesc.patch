@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Subject: [PATCH] musl arm fdpic clone: call fn through its function descriptor
+
+Under FDPIC a function pointer points at a descriptor (entry address,
+then the callee's GOT), not at code. __clone's child did `bx r5` with
+the descriptor address, so it jumped into the GOT and took a UsageFault.
+Every posix_spawn() user crashed: system(), popen(), and DOOM's error
+dialog (worked around with -nogui).
+
+Load r9 and the entry address from the descriptor before the call. The
+file becomes clone.S so it can test __FDPIC__.
+
+---
+diff --git a/src/thread/arm/clone.S b/src/thread/arm/clone.S
+new file mode 100644
+index 0000000..13af718
+--- /dev/null
++++ b/src/thread/arm/clone.S
+@@ -0,0 +1,33 @@
++.syntax unified
++.text
++.global __clone
++.hidden __clone
++.type   __clone,%function
++__clone:
++	stmfd sp!,{r4,r5,r6,r7}
++	mov r7,#120
++	mov r6,r3
++	mov r5,r0
++	mov r0,r2
++	and r1,r1,#-16
++	ldr r2,[sp,#16]
++	ldr r3,[sp,#20]
++	ldr r4,[sp,#24]
++	svc 0
++	tst r0,r0
++	beq 1f
++	ldmfd sp!,{r4,r5,r6,r7}
++	bx lr
++
++1:	mov r0,r6
++#ifdef __FDPIC__
++	// fn is a function descriptor: entry address, then its GOT
++	ldr r9,[r5,#4]
++	ldr r5,[r5]
++#endif
++	bl 3f
++2:	mov r7,#1
++	svc 0
++	b 2b
++
++3:	bx r5
+diff --git a/src/thread/arm/clone.s b/src/thread/arm/clone.s
+deleted file mode 100644
+index bb0965d..0000000
+--- a/src/thread/arm/clone.s
++++ /dev/null
+@@ -1,28 +0,0 @@
+-.syntax unified
+-.text
+-.global __clone
+-.hidden __clone
+-.type   __clone,%function
+-__clone:
+-	stmfd sp!,{r4,r5,r6,r7}
+-	mov r7,#120
+-	mov r6,r3
+-	mov r5,r0
+-	mov r0,r2
+-	and r1,r1,#-16
+-	ldr r2,[sp,#16]
+-	ldr r3,[sp,#20]
+-	ldr r4,[sp,#24]
+-	svc 0
+-	tst r0,r0
+-	beq 1f
+-	ldmfd sp!,{r4,r5,r6,r7}
+-	bx lr
+-
+-1:	mov r0,r6
+-	bl 3f
+-2:	mov r7,#1
+-	svc 0
+-	b 2b
+-
+-3:	bx r5

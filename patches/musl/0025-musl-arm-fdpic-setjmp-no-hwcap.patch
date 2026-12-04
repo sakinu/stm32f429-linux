@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Subject: [PATCH] musl arm fdpic setjmp: do not read __hwcap PC-relative
+
+setjmp and longjmp load __hwcap with `adr r1,1f; ldr r2,1f; ldr r1,[r1,r2]`,
+which assumes a fixed distance between text and data. With FDPIC and XIP
+the libc text is in flash and its data in RAM, so they read a garbage
+word. On this board it has HWCAP_ARM_FPA set, and the FPA `stc`/`ldc`
+raises a UsageFault: the shell's `[`/test builtin killed PID 1 (kernel
+panic), and a child `busybox zcat` hung the kernel.
+
+No FDPIC target has FPA or iWMMXt, so under __FDPIC__ decide at build
+time: save d8-d15 only when the ABI uses VFP registers (not __SOFTFP__).
+
+---
+diff --git a/src/setjmp/arm/longjmp.S b/src/setjmp/arm/longjmp.S
+index 8df0b81..92a39b2 100644
+--- a/src/setjmp/arm/longjmp.S
++++ b/src/setjmp/arm/longjmp.S
+@@ -12,6 +12,17 @@ longjmp:
+ 	ldmia ip!, {r2,lr}
+ 	mov sp,r2
+ 
++#ifdef __FDPIC__
++	// FDPIC: text (XIP) and data are not a fixed distance apart, so
++	// __hwcap cannot be read PC-relative. No FDPIC target has FPA or
++	// iWMMXt; the VFP registers are in use only with a VFP ABI.
++#ifndef __SOFTFP__
++	.fpu vfp
++	vldmia ip!, {d8-d15}
++#endif
++	bx lr
++#else
++
+ 	adr r1,1f
+ 	ldr r2,1f
+ 	ldr r1,[r1,r2]
+@@ -48,3 +59,4 @@ longjmp:
+ .hidden __hwcap
+ .align 2
+ 1:	.word __hwcap-1b
++#endif
+diff --git a/src/setjmp/arm/setjmp.S b/src/setjmp/arm/setjmp.S
+index 45731d2..d646a7a 100644
+--- a/src/setjmp/arm/setjmp.S
++++ b/src/setjmp/arm/setjmp.S
+@@ -14,6 +14,17 @@ setjmp:
+ 	stmia ip!,{r2,lr}
+ 	mov r0,#0
+ 
++#ifdef __FDPIC__
++	// FDPIC: text (XIP) and data are not a fixed distance apart, so
++	// __hwcap cannot be read PC-relative. No FDPIC target has FPA or
++	// iWMMXt; the VFP registers are in use only with a VFP ABI.
++#ifndef __SOFTFP__
++	.fpu vfp
++	vstmia ip!, {d8-d15}
++#endif
++	bx lr
++#else
++
+ 	adr r1,1f
+ 	ldr r2,1f
+ 	ldr r1,[r1,r2]
+@@ -50,3 +61,4 @@ setjmp:
+ .hidden __hwcap
+ .align 2
+ 1:	.word __hwcap-1b
++#endif
