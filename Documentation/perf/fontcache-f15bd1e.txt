@@ -1,0 +1,39 @@
+# f15bd1e glyph cache counters per scenario, all apps kept (tools/theme_bench/f_fontcache.py)
+# uncached = bitmap requests of fonts with no cache (16 px, 32 px, icons except 22); rasterized = misses + uncached
+home idle              10.0s flips    0  bitmap req      0  l2 hit      0 miss     0  uncached     0  rasterized     0 (  0.0/frame)  metrics      0 l1 miss     0
+   fill 12:1526/1536  14:1461/1536  22:854/1024  icon_22:526/768
+home swipe x4          13.2s flips   48  bitmap req    352  l2 hit    312 miss    40  uncached     0  rasterized    40 (  0.8/frame)  metrics   4778 l1 miss  1767
+   fill 12:1526/1536  14:1461/1536  22:854/1024  icon_22:526/768
+open+back phone         9.1s flips    6  bitmap req    312  l2 hit    229 miss    70  uncached    13  rasterized    83 ( 13.8/frame)  metrics    865 l1 miss   346
+   fill 12:1526/1536  14:1461/1536  22:843/1024  icon_22:526/768
+open+back contacts      9.1s flips    5  bitmap req    367  l2 hit    273 miss    86  uncached     8  rasterized    94 ( 18.8/frame)  metrics    996 l1 miss   352
+   fill 12:1526/1536  14:1525/1536  22:843/1024  icon_22:526/768
+open+back messages      9.1s flips    5  bitmap req    430  l2 hit    322 miss   101  uncached     7  rasterized   108 ( 21.6/frame)  metrics   1018 l1 miss   436
+   fill 12:1526/1536  14:1534/1536  22:843/1024  icon_22:526/768
+open+back calculator    9.1s flips    5  bitmap req    315  l2 hit    234 miss    73  uncached     8  rasterized    81 ( 16.2/frame)  metrics    812 l1 miss   317
+   fill 12:1526/1536  14:1519/1536  22:843/1024  icon_22:526/768
+open+back photos        9.1s flips    5  bitmap req    400  l2 hit    321 miss    66  uncached    13  rasterized    79 ( 15.8/frame)  metrics    886 l1 miss   351
+   fill 12:1526/1536  14:1519/1536  22:843/1024  icon_22:526/768
+open+back camera        9.1s flips    5  bitmap req    312  l2 hit    227 miss    78  uncached     7  rasterized    85 ( 17.0/frame)  metrics    787 l1 miss   324
+   fill 12:1526/1536  14:1519/1536  22:843/1024  icon_22:526/768
+open+back settings      9.1s flips    5  bitmap req    263  l2 hit    186 miss    65  uncached    12  rasterized    77 ( 15.4/frame)  metrics    678 l1 miss   303
+   fill 12:1520/1536  14:1525/1536  22:843/1024  icon_22:526/768
+open+back calllog       9.1s flips    5  bitmap req    443  l2 hit    327 miss   102  uncached    14  rasterized   116 ( 23.2/frame)  metrics    981 l1 miss   449
+   fill 12:1526/1536  14:1481/1536  22:843/1024  icon_22:526/768
+settings display idle  10.0s flips    0  bitmap req      0  l2 hit      0 miss     0  uncached     0  rasterized     0 (  0.0/frame)  metrics      0 l1 miss     0
+   fill 12:1536/1536  14:1457/1536  22:843/1024  icon_22:526/768
+theme switch            8.0s flips    5  bitmap req    135  l2 hit    120 miss    11  uncached     4  rasterized    15 (  3.0/frame)  metrics   4891 l1 miss  1117
+   fill 12:1494/1536  14:1457/1536  22:843/1024  icon_22:526/768
+music list idle        10.0s flips   27  bitmap req   5098  l2 hit   3257 miss  1646  uncached   195  rasterized  1841 ( 68.2/frame)  metrics  17141 l1 miss  8675
+   fill 12:1486/1536  14:1533/1536  22:843/1024  icon_22:526/768
+music now playing idle 10.0s flips   45  bitmap req   3928  l2 hit   2357 miss     6  uncached  1565  rasterized  1571 ( 34.9/frame)  metrics   4836 l1 miss  3469
+   fill 12:1519/1536  14:1484/1536  22:843/1024  icon_22:526/768
+waiting for the auto-lock
+locked True
+lock screen idle       10.0s flips  283  bitmap req   3716  l2 hit   3707 miss     0  uncached     9  rasterized     9 (  0.0/frame)  metrics   4363 l1 miss   906
+   fill 12:1490/1536  14:1503/1536  22:843/1024  icon_22:526/768
+script time 222 s
+
+# SWO, share of all samples: rasterize + cache upkeep (fv_*, vec_get_glyph_bitmap, draw_buf create, lv_cache/rb)
+music list    profiles/20261204-122700-system  31.6% = 316 ms/s; 184 rasterized/s -> 1.7 ms per glyph; vec_get_glyph_dsc_cb 6.3%
+music playing profiles/20261204-130552-system  32.2% = 322 ms/s; 157 rasterized/s -> 2.0 ms per glyph; vec_get_glyph_dsc_cb 6.2%
