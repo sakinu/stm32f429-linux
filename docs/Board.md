@@ -24,6 +24,7 @@
 | 在 prompt 送 Ctrl-D | PID 1 結束 → panic | 不要送 |
 | 前景執行會阻塞的程式 | 沒有 controlling tty，Ctrl-C 無效 | 加 `&`，用 `kill PID` 結束 |
 | 直接打 `ps`、`cat` | 沒有 applet symlink | `busybox ps`；`busybox --list` 看有哪些 |
+| `busybox zcat`、`gunzip` 等解壓 applet | 同樣呼叫 `setjmp`。即使在子行程，UsageFault 也讓 kernel 停在 `__invalid_entry`，整片板子卡死 | 在主機解壓，或傳未壓縮的檔案（`swdpush` 就是這樣） |
 
 ## 記憶體
 
@@ -43,6 +44,8 @@
 - 讀報告時先看 sleep 比例：比例高代表在等 I/O、SD 或 vsync，優化程式碼沒有用。低於約 1%
   的項目是雜訊。
 - 經 SWD 讀 framebuffer 很慢（約 45 KiB/s），畫面更新中的截圖可能撕裂。
+- SWD 也能寫 RAM：`swdpush/` 用它把檔案傳進板上的 `swdrecv`，不必拔 SD 卡（見 `RemoteUpdate.md`）。
+  板子可經 ST-Link 拉 NRST 遠端重開，但無法遠端斷電。
 
 ## 效能事實（實測）
 

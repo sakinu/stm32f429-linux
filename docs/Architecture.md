@@ -34,6 +34,11 @@ stm32f429-linux/
 │   ├── init.c
 │   └── Makefile
 │
+├── swdpush/                   # 不拔卡更新 SD 卡上的檔案（見 RemoteUpdate.md）
+│   ├── swdrecv.c              # 板上接收程式，只在傳檔時執行，放在 /root/bin
+│   ├── swdpush.py             # 主機端：經 OpenOCD 寫進 swdrecv 的 RAM 緩衝區
+│   └── test_host.py           # 主機端測試，不需要板子
+│
 ├── cellphone/                 # LVGL「手機模擬器」App（見下方「顯示與圖形架構」）
 │   ├── cellphone-build.sh
 │   ├── 0001~0013-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch

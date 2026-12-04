@@ -56,7 +56,17 @@ initromfs: cellphone
 	$(BUILDROOT_DIR)/output/host/bin/arm-linux-strip rootfs/lib/*
 	$(BUILDROOT_DIR)/output/host/bin/genromfs -d rootfs -f $(BUILDROOT_DIR)/output/images/rootfs.romfs
 
-rootfs-ext2:
+# Receiver for swdpush (docs/RemoteUpdate.md): only runs during a transfer.
+swdrecv:
+	mkdir -p swdpush/build
+	$(BUILDROOT_DIR)/output/host/bin/arm-linux-gcc -O2 -Wall -Wextra -o swdpush/build/swdrecv swdpush/swdrecv.c
+	$(BUILDROOT_DIR)/output/host/bin/arm-linux-strip swdpush/build/swdrecv
+
+# Copy files to the SD card through the ST-Link: make push FILES="cellphone/build/bin/lvglsim"
+push:
+	swdpush/swdpush.py $(FILES)
+
+rootfs-ext2: swdrecv
 	rm -rf rootfs-ext2
 	mkdir rootfs-ext2
 	mkdir -p rootfs-ext2/etc
@@ -69,6 +79,7 @@ rootfs-ext2:
 	cp $(BUILDROOT_DIR)/output/build/busybox-1.37.0/busybox rootfs-ext2/bin
 	$(BUILDROOT_DIR)/output/host/bin/arm-linux-strip rootfs-ext2/bin/busybox
 	ln -s busybox rootfs-ext2/bin/sh
+	cp swdpush/build/swdrecv rootfs-ext2/bin
 	cp cellphone/ts.conf rootfs-ext2/etc
 	cp cellphone/pointercal rootfs-ext2/etc
 	cp -a $(ASSETS_SRC)/thumbs rootfs-ext2/assets/photos/
@@ -120,4 +131,4 @@ linux-menuconfig:
 flash:
 	$(BUILDROOT_DIR)/board/stmicroelectronics/stm32f429-disco/flash.sh $(BUILDROOT_DIR)/output stm32f429discovery
 
-.PHONY: fetch defconfig build linux-rebuild flash cellphone cellphone-rebuild cellphone-patches doom doom-rebuild rootfs-ext2 sdcard
+.PHONY: fetch defconfig build linux-rebuild flash cellphone cellphone-rebuild cellphone-patches doom doom-rebuild rootfs-ext2 sdcard swdrecv push
