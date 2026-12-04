@@ -12,31 +12,31 @@
 用法見該分支的 `perf/README.md`。不切換分支也能看，例如
 `git show perf-log:perf/History.md`。
 
-## 現況（`fcb70d6`，文字大小 Normal）
+## 現況（`16bb0ca`，文字大小 Normal）
 
 板上數字（STM32F429-Discovery，168 MHz）。全部 App 常駐：
 
 | 項目 | 數值 | 量到的版本 |
 |---|---|---|
-| 換主題（中位數，含約 1.3 s 觸控注入） | 1.89 s | `fcb70d6` |
-| 桌面滑動幀間隔：中位數 / p90 / 最長 | 91 / 184 / 276 ms | `fcb70d6` |
-| LVGL heap：App 內 / 桌面 | 約 182.1 KB / 約 416.8 KB（池 768 KB），換主題、反覆開關 App 都沒有累積 | `fcb70d6` |
+| 換主題（中位數，含約 1.3 s 觸控注入） | 1.87 s | `16bb0ca` |
+| 桌面滑動幀間隔：中位數 / p90 / 最長 | 92 / 184 / 276 ms | `16bb0ca` |
+| LVGL heap：App 內 / 桌面 | 約 182.6 KB / 約 417.1 KB（池 768 KB），換主題、反覆開關 App 都沒有累積 | `16bb0ca` |
 | 換文字大小（含約 1.1 s 觸控注入與下拉選單收起） | 2.38–2.53 s；非 Normal 時 heap 多約 4 KB，切回 Normal 即釋放 | `01071e4` |
-| `lvglsim` text 大小 | 703,829 B | `fcb70d6` |
+| `lvglsim` text 大小 | 705,021 B | `16bb0ca` |
 | 主機：每次換主題（x86，不含繪圖，只適合前後對照） | 約 1.38 ms，357 次 alloc/realloc | `01071e4` |
 
 ### App 開啟時間
 
 從按下圖示到新畫面出現，已扣掉注入觸控到第一次反應的約 1.1 s。
 
-| App | 首次開啟（`01071e4`，Camera 為 `fcb70d6`） | 再次開啟（常駐，`f15bd1e`） |
+| App | 首次開啟（`01071e4`，Camera 為 `16bb0ca`） | 再次開啟（常駐，`f15bd1e`） |
 |---|---|---|
 | Phone | 約 0.8 s | 約 0.35 s |
 | Contacts | 約 1.0 s | 約 0.4 s |
 | Messages | 約 0.7 s | 約 0.4 s |
 | Calculator | 約 0.75 s | 約 0.35 s |
 | Photos | 約 1.2 s（含解碼縮圖） | 約 0.4 s |
-| Camera | 約 0.7 s | 約 0.45 s |
+| Camera | 約 0.75 s | 約 0.45 s |
 | Settings | 約 2.5 s | 未量 |
 | Call Log | 約 1.6 s | 約 0.45 s |
 | 返回桌面 | 約 0.75 s | |
@@ -98,7 +98,16 @@ Settings → Display → Text size：Normal、Small、Large、X-Large。只有�
 SW 繪圖單元不支援 skew。用了 skew 的物件，LVGL 仍會配置一個 ARGB transform layer 並畫進去，但沒有
 繪圖單元接手合成，所以畫面上看不到，layer 裡的 draw task 也不會釋放（`0014` 之前 Camera 每次開啟
 在板上漏約 380 B）。旋轉和縮放可以用，但同樣要配置 transform layer，代價高。
-`tools/theme_bench/f_leak.py` 反覆開關 App 並讀桌面的 heap，可以檢查有沒有累積。
+
+要畫傾斜的形狀，就在繪製回呼裡用矩形加三角形拼出來（`0015` 的 Camera 道路與反光）：
+
+- 從桌面重開 Camera（整頁一幀）：沒有道路與反光 1.481 s，加上後 1.516 s（+35 ms）；原本的 skew
+  版本 1.523 s，而且什麼都沒畫出來。
+- 主機上拆開看，增加的時間約三分之二來自反光：約 2 萬個像素以 10% 透明度混色，加上斜邊逐列算遮罩。
+- 只有取景框整片重畫時才有這個成本（開啟、換主題、快門閃光），停在 Camera 畫面不動時沒有。
+
+`tools/theme_bench/f_leak.py` 反覆開關 App 並讀桌面的 heap，檢查有沒有累積；`f_vf.py N reopen`
+量重開 Camera 的時間。
 
 ### 量法上的陷阱
 
