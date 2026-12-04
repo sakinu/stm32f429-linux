@@ -20,7 +20,7 @@
 | tslib | `cellphone/tslib/` | clone | 無 patch，只供建置連結 |
 | buildroot | `buildroot-2026.02/` | tar.xz，**非 git** | `patches/buildroot/` |
 
-主 repo 追蹤 68 個 patch 檔：`patches/linux/` 21、`patches/musl/` 19、
+主 repo 追蹤 69 個 patch 檔：`patches/linux/` 21、`patches/musl/` 20、
 `patches/buildroot/` 11、`patches/afboot-stm32/` 1、`cellphone/` 16。`doomgeneric/*.patch` 不在主 repo 裡，它們
 屬於那個獨立 repo。
 
@@ -49,7 +49,7 @@ Subject: [PATCH 19/20] Add time no set wallclock
 
 > 看 `[PATCH N/M]` 的 M 不等於目錄檔案數時，不要以為漏檔了。
 
-### 3. `patches/musl/`（0007–0026，19 個）— 外部匯入與自製
+### 3. `patches/musl/`（0007–0027，20 個）— 外部匯入與自製
 
 ```
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
@@ -66,11 +66,16 @@ cortexm-linux 搬過來的，不是本專案產生的。
 （`0001-avoid-kernel-if_ether.h.patch` 等），本專案的序列必須接下去才不會撞號。
 另外 `0015` 是跳號的，序列並不連續。
 
-`0025`、`0026` 是本專案自製的（作者是本專案、沒有 `Upstream:` 行），修的是 FDPIC 下 ARM 組語的兩個錯：
+`0025`–`0027` 是本專案自製的（作者是本專案、沒有 `Upstream:` 行）。`0025`、`0026` 修的是 FDPIC 下 ARM 組語的兩個錯：
 
 - `0025`：`setjmp`／`longjmp` 用 PC 相對位址讀 `__hwcap`，在 XIP 下讀到錯的值而執行 FPA 指令。shell 的
   `[`／`test`、`zcat` 會讓板子 panic 或卡死。
 - `0026`：`clone` 把函式描述子當成程式碼位址跳過去。`posix_spawn()`、`system()`、`popen()` 都會當掉。
+
+`0027` 讓 musl 一律先試 time64 的 syscall。kernel 沒開 `CONFIG_COMPAT_32BIT_TIME`（kernel 的 flash 區只剩約
+2.4 KB，放不下那些 syscall），所以舊的 32-bit time syscall 都回 ENOSYS；musl 原本在數值放得進 32 位元時只呼叫舊的，
+結果 `usleep`、`nanosleep`、`busybox sleep`、`pselect`、`ppoll`、`clock_getres` 都立刻失敗，lvglsim 的主迴圈也因此
+一直空轉、CPU 100%。
 
 同類的 `src/thread/arm/__aeabi_read_tp.s` 也用 PC 相對位址讀 `__a_gettp_ptr`，但目前沒有程式用到
 （只有 `__thread` 變數會用），所以沒有修。
@@ -208,7 +213,7 @@ steps:
 |---|---|
 | Linux kernel | 外部 kernel git clone 裡 commit → `git format-patch` → 放進 `patches/linux/`，接續編號 |
 | buildroot | 同上，但在 buildroot 的 git clone 裡做；注意 `[PATCH N/M]` 的 M 會是該批數量 |
-| musl | 多為外部匯入；自製的話沿用相同 header 格式並接 `0026` 往下編 |
+| musl | 多為外部匯入；自製的話沿用相同 header 格式並接 `0027` 往下編 |
 | afboot-stm32 | 手寫 `Subject:` + 說明 + `---` + diff |
 | lv_port_linux / lvgl | 在各自的 repo 提交 → `make cellphone-patches`（見 `WorkFlow.md` 第 3 點） |
 | doomgeneric | 在 `doomgeneric/` repo 改好 → `git diff HEAD~1 HEAD -- doomgeneric/` → 與原始碼同一個 commit 一起提交 |

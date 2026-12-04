@@ -1,0 +1,240 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Subject: [PATCH] musl time64: try the time64 syscalls first
+
+On 32-bit archs musl calls the time32 syscall whenever the value fits in
+32 bits, and falls back only from time64 to time32. This kernel is built
+without CONFIG_COMPAT_32BIT_TIME, so the time32 syscalls return ENOSYS:
+nanosleep, usleep and `busybox sleep` returned at once, and lvglsim's
+main loop spun at 100% CPU even when idle.
+
+Try the time64 syscall first everywhere (TIME64_FIRST), keeping the
+existing fallback to time32 on ENOSYS for old kernels. clock_getres and
+sched_rr_get_interval had no time64 path on 32-bit archs; fall back to
+it when the time32 syscall is missing.
+
+---
+diff --git a/src/internal/syscall.h b/src/internal/syscall.h
+index 33d981f..886df26 100644
+--- a/src/internal/syscall.h
++++ b/src/internal/syscall.h
+@@ -241,6 +241,11 @@ static inline long __alt_socketcall(int sys, int sock, int cp, syscall_arg_t a,
+ #define SYS_settimeofday SYS_settimeofday_time32
+ #endif
+ 
++/* Try the time64 syscalls first, also for values that fit in 32 bits, and
++ * use the time32 ones only if those are missing: a 32-bit kernel built
++ * without CONFIG_COMPAT_32BIT_TIME has no time32 syscalls at all. */
++#define TIME64_FIRST 1
++
+ /* Ensure that the plain syscall names are defined even for "time64-only"
+  * archs. These facilitate callers passing null time arguments, and make
+  * tests for establishing which to use/fallback-to more consistent when
+diff --git a/src/ipc/semtimedop.c b/src/ipc/semtimedop.c
+index a104af2..51c9b86 100644
+--- a/src/ipc/semtimedop.c
++++ b/src/ipc/semtimedop.c
+@@ -20,7 +20,7 @@ int semtimedop(int id, struct sembuf *buf, size_t n, const struct timespec *ts)
+ 	time_t s = ts ? ts->tv_sec : 0;
+ 	long ns = ts ? ts->tv_nsec : 0;
+ 	int r = -ENOSYS;
+-	if (NO_TIME32 || !IS32BIT(s))
++	if (TIME64_FIRST || NO_TIME32 || !IS32BIT(s))
+ 		r = __syscall(SYS_semtimedop_time64, id, buf, n,
+ 			ts ? ((long long[]){s, ns}) : 0);
+ 	if (NO_TIME32 || r!=-ENOSYS) return __syscall_ret(r);
+diff --git a/src/linux/timerfd.c b/src/linux/timerfd.c
+index 5bdfaf1..a1e3bc5 100644
+--- a/src/linux/timerfd.c
++++ b/src/linux/timerfd.c
+@@ -15,7 +15,7 @@ int timerfd_settime(int fd, int flags, const struct itimerspec *new, struct itim
+ 	time_t is = new->it_interval.tv_sec, vs = new->it_value.tv_sec;
+ 	long ins = new->it_interval.tv_nsec, vns = new->it_value.tv_nsec;
+ 	int r = -ENOSYS;
+-	if (SYS_timerfd_settime == SYS_timerfd_settime64
++	if (TIME64_FIRST || SYS_timerfd_settime == SYS_timerfd_settime64
+ 	    || !IS32BIT(is) || !IS32BIT(vs) || (sizeof(time_t)>4 && old))
+ 		r = __syscall(SYS_timerfd_settime64, fd, flags,
+ 			((long long[]){is, ins, vs, vns}), old);
+diff --git a/src/mq/mq_timedreceive.c b/src/mq/mq_timedreceive.c
+index f41b664..772c5d3 100644
+--- a/src/mq/mq_timedreceive.c
++++ b/src/mq/mq_timedreceive.c
+@@ -11,7 +11,7 @@ ssize_t mq_timedreceive(mqd_t mqd, char *restrict msg, size_t len, unsigned *res
+ 	time_t s = at ? at->tv_sec : 0;
+ 	long ns = at ? at->tv_nsec : 0;
+ 	long r = -ENOSYS;
+-	if (SYS_mq_timedreceive == SYS_mq_timedreceive_time64 || !IS32BIT(s))
++	if (TIME64_FIRST || SYS_mq_timedreceive == SYS_mq_timedreceive_time64 || !IS32BIT(s))
+ 		r = __syscall_cp(SYS_mq_timedreceive_time64, mqd, msg, len, prio,
+ 			at ? ((long long []){at->tv_sec, at->tv_nsec}) : 0);
+ 	if (SYS_mq_timedreceive == SYS_mq_timedreceive_time64 || r != -ENOSYS)
+diff --git a/src/mq/mq_timedsend.c b/src/mq/mq_timedsend.c
+index 56cfcbb..45a447f 100644
+--- a/src/mq/mq_timedsend.c
++++ b/src/mq/mq_timedsend.c
+@@ -11,7 +11,7 @@ int mq_timedsend(mqd_t mqd, const char *msg, size_t len, unsigned prio, const st
+ 	time_t s = at ? at->tv_sec : 0;
+ 	long ns = at ? at->tv_nsec : 0;
+ 	long r = -ENOSYS;
+-	if (SYS_mq_timedsend == SYS_mq_timedsend_time64 || !IS32BIT(s))
++	if (TIME64_FIRST || SYS_mq_timedsend == SYS_mq_timedsend_time64 || !IS32BIT(s))
+ 		r = __syscall_cp(SYS_mq_timedsend_time64, mqd, msg, len, prio,
+ 			at ? ((long long []){at->tv_sec, at->tv_nsec}) : 0);
+ 	if (SYS_mq_timedsend == SYS_mq_timedsend_time64 || r != -ENOSYS)
+diff --git a/src/sched/sched_rr_get_interval.c b/src/sched/sched_rr_get_interval.c
+index 33a3d1a..c2f94b6 100644
+--- a/src/sched/sched_rr_get_interval.c
++++ b/src/sched/sched_rr_get_interval.c
+@@ -8,6 +8,8 @@ int sched_rr_get_interval(pid_t pid, struct timespec *ts)
+ 	if (SYS_sched_rr_get_interval != SYS_sched_rr_get_interval_time64) {
+ 		long ts32[2];
+ 		int r = __syscall(SYS_sched_rr_get_interval, pid, ts32);
++		if (r == -ENOSYS)	/* see TIME64_FIRST */
++			return syscall(SYS_sched_rr_get_interval_time64, pid, ts);
+ 		if (!r) {
+ 			ts->tv_sec = ts32[0];
+ 			ts->tv_nsec = ts32[1];
+diff --git a/src/select/ppoll.c b/src/select/ppoll.c
+index 9a0bf92..795f6fa 100644
+--- a/src/select/ppoll.c
++++ b/src/select/ppoll.c
+@@ -13,7 +13,7 @@ int ppoll(struct pollfd *fds, nfds_t n, const struct timespec *to, const sigset_
+ 	long ns = to ? to->tv_nsec : 0;
+ #ifdef SYS_ppoll_time64
+ 	int r = -ENOSYS;
+-	if (SYS_ppoll == SYS_ppoll_time64 || !IS32BIT(s))
++	if (TIME64_FIRST || SYS_ppoll == SYS_ppoll_time64 || !IS32BIT(s))
+ 		r = __syscall_cp(SYS_ppoll_time64, fds, n,
+ 			to ? ((long long[]){s, ns}) : 0,
+ 			mask, _NSIG/8);
+diff --git a/src/select/pselect.c b/src/select/pselect.c
+index 54cfb29..a13c443 100644
+--- a/src/select/pselect.c
++++ b/src/select/pselect.c
+@@ -14,7 +14,7 @@ int pselect(int n, fd_set *restrict rfds, fd_set *restrict wfds, fd_set *restric
+ 	long ns = ts ? ts->tv_nsec : 0;
+ #ifdef SYS_pselect6_time64
+ 	int r = -ENOSYS;
+-	if (SYS_pselect6 == SYS_pselect6_time64 || !IS32BIT(s))
++	if (TIME64_FIRST || SYS_pselect6 == SYS_pselect6_time64 || !IS32BIT(s))
+ 		r = __syscall_cp(SYS_pselect6_time64, n, rfds, wfds, efds,
+ 			ts ? ((long long[]){s, ns}) : 0, data);
+ 	if (SYS_pselect6 == SYS_pselect6_time64 || r!=-ENOSYS)
+diff --git a/src/select/select.c b/src/select/select.c
+index f1d7286..ae70db3 100644
+--- a/src/select/select.c
++++ b/src/select/select.c
+@@ -27,7 +27,7 @@ int select(int n, fd_set *restrict rfds, fd_set *restrict wfds, fd_set *restrict
+ 
+ #ifdef SYS_pselect6_time64
+ 	int r = -ENOSYS;
+-	if (SYS_pselect6 == SYS_pselect6_time64 || !IS32BIT(s))
++	if (TIME64_FIRST || SYS_pselect6 == SYS_pselect6_time64 || !IS32BIT(s))
+ 		r = __syscall_cp(SYS_pselect6_time64, n, rfds, wfds, efds,
+ 			tv ? ((long long[]){s, ns}) : 0,
+ 			((syscall_arg_t[]){ 0, _NSIG/8 }));
+diff --git a/src/signal/sigtimedwait.c b/src/signal/sigtimedwait.c
+index 1287174..6c86721 100644
+--- a/src/signal/sigtimedwait.c
++++ b/src/signal/sigtimedwait.c
+@@ -11,7 +11,7 @@ static int do_sigtimedwait(const sigset_t *restrict mask, siginfo_t *restrict si
+ 	time_t s = ts ? ts->tv_sec : 0;
+ 	long ns = ts ? ts->tv_nsec : 0;
+ 	int r = -ENOSYS;
+-	if (SYS_rt_sigtimedwait == SYS_rt_sigtimedwait_time64 || !IS32BIT(s))
++	if (TIME64_FIRST || SYS_rt_sigtimedwait == SYS_rt_sigtimedwait_time64 || !IS32BIT(s))
+ 		r = __syscall_cp(SYS_rt_sigtimedwait_time64, mask, si,
+ 			ts ? ((long long[]){s, ns}) : 0, _NSIG/8);
+ 	if (SYS_rt_sigtimedwait == SYS_rt_sigtimedwait_time64 || r!=-ENOSYS)
+diff --git a/src/stat/utimensat.c b/src/stat/utimensat.c
+index 730723a..b9b33ae 100644
+--- a/src/stat/utimensat.c
++++ b/src/stat/utimensat.c
+@@ -22,7 +22,7 @@ int utimensat(int fd, const char *path, const struct timespec times[2], int flag
+ 		if (!NS_SPECIAL(ns0)) s0 = times[0].tv_sec;
+ 		if (!NS_SPECIAL(ns1)) s1 = times[1].tv_sec;
+ 	}
+-	if (SYS_utimensat == SYS_utimensat_time64 || !IS32BIT(s0) || !IS32BIT(s1))
++	if (TIME64_FIRST || SYS_utimensat == SYS_utimensat_time64 || !IS32BIT(s0) || !IS32BIT(s1))
+ 		r = __syscall(SYS_utimensat_time64, fd, path, times ?
+ 			((long long[]){s0, ns0, s1, ns1}) : 0, flags);
+ 	if (SYS_utimensat == SYS_utimensat_time64 || r!=-ENOSYS)
+diff --git a/src/thread/__timedwait.c b/src/thread/__timedwait.c
+index 666093b..ffca63a 100644
+--- a/src/thread/__timedwait.c
++++ b/src/thread/__timedwait.c
+@@ -15,7 +15,7 @@ static int __futex4_cp(volatile void *addr, int op, int val, const struct timesp
+ 	time_t s = to ? to->tv_sec : 0;
+ 	long ns = to ? to->tv_nsec : 0;
+ 	r = -ENOSYS;
+-	if (SYS_futex == SYS_futex_time64 || !IS32BIT(s))
++	if (TIME64_FIRST || SYS_futex == SYS_futex_time64 || !IS32BIT(s))
+ 		r = __syscall_cp(SYS_futex_time64, addr, op, val,
+ 			to ? ((long long[]){s, ns}) : 0);
+ 	if (SYS_futex == SYS_futex_time64 || r!=-ENOSYS) return r;
+diff --git a/src/thread/pthread_mutex_timedlock.c b/src/thread/pthread_mutex_timedlock.c
+index 9279fc5..9057363 100644
+--- a/src/thread/pthread_mutex_timedlock.c
++++ b/src/thread/pthread_mutex_timedlock.c
+@@ -9,7 +9,7 @@ static int __futex4(volatile void *addr, int op, int val, const struct timespec
+ 	time_t s = to ? to->tv_sec : 0;
+ 	long ns = to ? to->tv_nsec : 0;
+ 	int r = -ENOSYS;
+-	if (SYS_futex == SYS_futex_time64 || !IS32BIT(s))
++	if (TIME64_FIRST || SYS_futex == SYS_futex_time64 || !IS32BIT(s))
+ 		r = __syscall(SYS_futex_time64, addr, op, val,
+ 			to ? ((long long[]){s, ns}) : 0);
+ 	if (SYS_futex == SYS_futex_time64 || r!=-ENOSYS) return r;
+diff --git a/src/time/clock_getres.c b/src/time/clock_getres.c
+index 81c6703..951149b 100644
+--- a/src/time/clock_getres.c
++++ b/src/time/clock_getres.c
+@@ -8,6 +8,8 @@ int clock_getres(clockid_t clk, struct timespec *ts)
+ 	if (SYS_clock_getres != SYS_clock_getres_time64) {
+ 		long ts32[2];
+ 		int r = __syscall(SYS_clock_getres, clk, ts32);
++		if (r == -ENOSYS)	/* see TIME64_FIRST */
++			return syscall(SYS_clock_getres_time64, clk, ts);
+ 		if (!r && ts) {
+ 			ts->tv_sec = ts32[0];
+ 			ts->tv_nsec = ts32[1];
+diff --git a/src/time/clock_nanosleep.c b/src/time/clock_nanosleep.c
+index e195499..581d35e 100644
+--- a/src/time/clock_nanosleep.c
++++ b/src/time/clock_nanosleep.c
+@@ -12,7 +12,7 @@ int __clock_nanosleep(clockid_t clk, int flags, const struct timespec *req, stru
+ 	time_t s = req->tv_sec;
+ 	long ns = req->tv_nsec;
+ 	int r = -ENOSYS;
+-	if (SYS_clock_nanosleep == SYS_clock_nanosleep_time64 || !IS32BIT(s))
++	if (TIME64_FIRST || SYS_clock_nanosleep == SYS_clock_nanosleep_time64 || !IS32BIT(s))
+ 		r = __syscall_cp(SYS_clock_nanosleep_time64, clk, flags,
+ 			((long long[]){s, ns}), rem);
+ 	if (SYS_clock_nanosleep == SYS_clock_nanosleep_time64 || r!=-ENOSYS)
+diff --git a/src/time/clock_settime.c b/src/time/clock_settime.c
+index 1004ed1..776ef53 100644
+--- a/src/time/clock_settime.c
++++ b/src/time/clock_settime.c
+@@ -10,7 +10,7 @@ int clock_settime(clockid_t clk, const struct timespec *ts)
+ 	time_t s = ts->tv_sec;
+ 	long ns = ts->tv_nsec;
+ 	int r = -ENOSYS;
+-	if (SYS_clock_settime == SYS_clock_settime64 || !IS32BIT(s))
++	if (TIME64_FIRST || SYS_clock_settime == SYS_clock_settime64 || !IS32BIT(s))
+ 		r = __syscall(SYS_clock_settime64, clk,
+ 			((long long[]){s, ns}));
+ 	if (SYS_clock_settime == SYS_clock_settime64 || r!=-ENOSYS)
+diff --git a/src/time/timer_settime.c b/src/time/timer_settime.c
+index 373f00c..293e751 100644
+--- a/src/time/timer_settime.c
++++ b/src/time/timer_settime.c
+@@ -14,7 +14,7 @@ int timer_settime(timer_t t, int flags, const struct itimerspec *restrict val, s
+ 	time_t is = val->it_interval.tv_sec, vs = val->it_value.tv_sec;
+ 	long ins = val->it_interval.tv_nsec, vns = val->it_value.tv_nsec;
+ 	int r = -ENOSYS;
+-	if (SYS_timer_settime == SYS_timer_settime64
++	if (TIME64_FIRST || SYS_timer_settime == SYS_timer_settime64
+ 	    || !IS32BIT(is) || !IS32BIT(vs) || (sizeof(time_t)>4 && old))
+ 		r = __syscall(SYS_timer_settime64, t, flags,
+ 			((long long[]){is, ins, vs, vns}), old);
