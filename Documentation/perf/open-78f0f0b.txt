@@ -1,0 +1,32 @@
+home             used 262920 in  695  free 518808 in  13  biggest 516756  frag 0.004  cur_used 262920  max_used 266880  (try 1)
+1 phone       open 3.44s CLOCK flips [1.11, 1.89, 3.44]  back 1.84s (3 flips)
+in phone         used  37248 in  930  free 743464 in  32  biggest 509432  frag 0.315  cur_used  37248  max_used 270960  (try 1)
+1 contacts    open 2.08s flips [1.12, 2.08]  back 1.87s (3 flips)
+in contacts      used  47640 in 1192  free 732024 in  32  biggest 509432  frag 0.304  cur_used  47640  max_used 281724  (try 1)
+1 messages    open 1.83s flips [1.13, 1.83]  back 1.83s (3 flips)
+in messages      used  52388 in 1314  free 726824 in  23  biggest 509432  frag 0.299  cur_used  52388  max_used 287108  (try 1)
+1 calculator  open 1.84s flips [1.12, 1.84]  back 1.86s CLOCK (3 flips)
+in calculator    used  63316 in 1646  free 714544 in  29  biggest 509432  frag 0.287  cur_used  63316  max_used 298156  (try 1)
+in music         no consistent snapshot (heap busy)
+1 photos      open 2.27s flips [1.09, 2.27]  back 4.13s CLOCK (4 flips)
+in photos        used 140324 in 1979  free 636200 in  30  biggest 509432  frag 0.199  cur_used 140324  max_used 391180  (try 1)
+1 camera      open 2.02s flips [1.1, 2.02]  back 1.85s (3 flips)
+in camera        used 145464 in 2113  free 630508 in  34  biggest 509432  frag 0.192  cur_used 145464  max_used 391180  (try 1)
+1 settings    open 3.59s flips [1.13, 3.59]  back 1.73s (2 flips)
+in settings      used 160304 in 2470  free 614172 in  51  biggest 509432  frag 0.171  cur_used 160304  max_used 395324  (try 1)
+1 calllog     open 2.66s flips [1.1, 2.66]  back 1.84s (3 flips)
+in calllog       used 177984 in 2946  free 594460 in  83  biggest 509432  frag 0.143  cur_used 177984  max_used 413340  (try 1)
+in snake         used 179708 in 2980  free 592672 in  65  biggest 509432  frag 0.140  cur_used 179396  max_used 416480  (try 5)
+in pong          used 183028 in 3071  free 589156 in  23  biggest 509432  frag 0.135  cur_used 182812  max_used 417896  (try 10)
+in tetris        no consistent snapshot (heap busy)
+home, all kept   used 417092 in 3067  free 355076 in  31  biggest 275176  frag 0.225  cur_used 417092  max_used 420736  (try 1)
+home after       used 417092 in 3067  free 355076 in  31  biggest 275176  frag 0.225  cur_used 417092  max_used 420736  (try 1)
+SUM phone       first 3.44 (clock in window)  reopen median 0.00 (n=0)  back median 1.84
+SUM contacts    first 2.08  reopen median 0.00 (n=0)  back median 1.87
+SUM messages    first 1.83  reopen median 0.00 (n=0)  back median 1.83
+SUM calculator  first 1.84  reopen median 0.00 (n=0)  back median 0.00
+SUM photos      first 2.27  reopen median 0.00 (n=0)  back median 0.00
+SUM camera      first 2.02  reopen median 0.00 (n=0)  back median 1.85
+SUM settings    first 3.59  reopen median 0.00 (n=0)  back median 1.73
+SUM calllog     first 2.66  reopen median 0.00 (n=0)  back median 1.84
+script time 332 s

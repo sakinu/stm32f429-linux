@@ -1,0 +1,21 @@
+home             used 417092 in 3067  free 355076 in  31  biggest 275176  frag 0.225  cur_used 417092  max_used 420736  (try 1)
+MemFree before 1840
+display page     used 182348 in 3049  free 589840 in  44  biggest 509432  frag 0.136  cur_used 182348  max_used 420736  (try 1)
+start theme Olive
+0 Dark tap window 1.31s changes at [1.91] samples/s 59
+1 Dark           used 182524 in 3056  free 589756 in  14  biggest 509432  frag 0.136  cur_used 182524  max_used 420736  (try 1)
+1 Olive tap window 1.31s changes at [1.9] samples/s 59
+2 Olive          used 182568 in 3056  free 589716 in  13  biggest 509432  frag 0.136  cur_used 182568  max_used 420736  (try 2)
+2 Dark tap window 1.31s changes at [1.9] samples/s 58
+3 Dark           used 182500 in 3056  free 589784 in  13  biggest 509432  frag 0.136  cur_used 182500  max_used 420736  (try 1)
+3 Olive tap window 1.31s changes at [1.9] samples/s 59
+4 Olive          used 182528 in 3056  free 589744 in  16  biggest 509432  frag 0.136  cur_used 182528  max_used 420736  (try 1)
+4 Dark tap window 1.31s changes at [1.87] samples/s 56
+5 Dark           used 182488 in 3056  free 589764 in  21  biggest 509432  frag 0.136  cur_used 182488  max_used 420736  (try 1)
+5 Olive tap window 1.31s changes at [1.88] samples/s 56
+6 Olive          used 182512 in 3056  free 589780 in  11  biggest 509432  frag 0.136  cur_used 182512  max_used 420736  (try 1)
+switched 6
+MemFree after 1840
+settle s: n=6 median 1.90 min 1.87 max 1.91
+home after       used 417112 in 3067  free 355120 in  15  biggest 275176  frag 0.225  cur_used 417112  max_used 421244  (try 1)
+script time 88 s
