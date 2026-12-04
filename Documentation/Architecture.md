@@ -36,7 +36,7 @@ stm32f429-linux/
 │
 ├── cellphone/                 # LVGL「手機模擬器」App（見下方「顯示與圖形架構」）
 │   ├── cellphone-build.sh
-│   ├── 0001~0011-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
+│   ├── 0001~0012-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
 │   ├── lv_port_linux/         # 每次 full build 都會重新 clone 出來的上游樹（固定 commit，.gitignore）
 │   └── tslib/                 # 觸控輸入函式庫（從上游 clone 固定 commit，建置後快取，.gitignore）
 │
@@ -132,8 +132,8 @@ STM32F427xx 也有）這兩顆圖形相關硬體週邊（詳見 `datasheet/DS_st
 ## cellphone App 架構
 
 `cellphone/` 本身**不是**這個 repo 直接維護原始碼，而是每次「完整建置」時去
-clone 作者自己 fork 的 `lv_port_linux`（`cellphone` 分支）、再用 `git am` 依序疊上 12 個
-patch（lvgl 9 個、port 3 個，各是一個 commit）：
+clone 作者自己 fork 的 `lv_port_linux`（`cellphone` 分支）、再用 `git am` 依序疊上 13 個
+patch（lvgl 10 個、port 3 個，各是一個 commit）：
 
 | Patch | 內容 |
 |---|---|
@@ -147,6 +147,7 @@ patch（lvgl 9 個、port 3 個，各是一個 commit）：
 | `0009` (lvgl) | App 關閉時保留畫面，再次開啟只切換顯示，不重建元件 |
 | `0010` (lvgl) | 共用標題列（常駐 overlay，畫面只登記標題與按鈕）與共用分隔線樣式 |
 | `0011` (lvgl) | LVGL 核心：螢幕已標記需要排版時，不再重複送 `LV_EVENT_REFR_REQUEST`（換主題時每次都要掃過所有 label 的回呼） |
+| `0012` (lvgl) | 文字大小：Settings → Display 可選 Normal 或 Small（各字級小一號，圖示與版面不變），字型原地重建 |
 
 計時／診斷用的程式不在這個系列裡，放在主 repo 的 `profiling` 分支
 （`cellphone/profiling/`，用 `profiling.sh apply|remove` 套用或移除）。

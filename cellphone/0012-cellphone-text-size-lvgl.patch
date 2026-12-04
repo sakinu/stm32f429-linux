@@ -1,0 +1,342 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Fri, 4 Dec 2026 13:48:46 +0800
+Subject: [PATCH] feat(cellphone): add a Small text size
+
+- Settings > Display > Text size: Normal or Small, one step down for every
+  text role (12/14/16/22/32 -> 11/12/14/20/28 px); icons keep their size and
+  the layout its fixed heights, so nothing grows out of its box
+- the vec fonts are rebuilt in place, so the shared font styles keep their
+  pointers; the style change is reported by hand, since the default theme
+  skips its report when only the fonts changed
+- kept apps catch up on reopen, as for a theme switch
+- the Camera EV label stays centered under the focus box after a resize
+- host: Normal screenshots identical apart from the new Display row; Small
+  after a switch matches a fresh start in Small, and switching back matches
+  Normal
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ demos/cellphone/lv_demo_cellphone.c          | 133 ++++++++++++++++---
+ demos/cellphone/lv_demo_cellphone_camera.c   |   8 ++
+ demos/cellphone/lv_demo_cellphone_common.h   |  17 +++
+ demos/cellphone/lv_demo_cellphone_settings.c |  21 +++
+ 4 files changed, 161 insertions(+), 18 deletions(-)
+
+diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
+index f2b7b7a7cb60ded72557d48b7bbb0fb9d8184a1a..9b65496d6ba6f8a86d50fa71537e6bfb1eabbd59 100644
+--- a/demos/cellphone/lv_demo_cellphone.c
++++ b/demos/cellphone/lv_demo_cellphone.c
+@@ -155,6 +155,23 @@ static const cellphone_theme_t s_themes[] = {
+ 
+ static uint32_t s_active_theme_idx = 0;
+ 
++/* Text sizes. Small is one step down for every text role; the layout keeps its
++ * fixed heights, so nothing grows out of its box. Icon fallbacks keep their size. */
++static const char * const s_text_size_names[] = { "Normal", "Small" };
++#define TEXT_SIZE_COUNT (sizeof(s_text_size_names) / sizeof(s_text_size_names[0]))
++static uint32_t s_text_size_idx = 0;
++static bool s_text_size_changed;    /* fonts rebuilt, not reported to the widgets yet */
++
++#if LV_USE_FONT_VEC
++#define TEXT_ROLE_COUNT 5
++static const int32_t s_text_px[TEXT_SIZE_COUNT][TEXT_ROLE_COUNT] = {
++    { 12, 14, 16, 22, 32 },     /* sm, normal, heading, large, clock */
++    { 11, 12, 14, 20, 28 },
++};
++static int32_t s_text_cur_px[TEXT_ROLE_COUNT];   /* size each text font is built at */
++static bool vec_text_fonts_build(uint32_t size_idx);
++#endif
++
+ #if LV_USE_FONT_VEC
+ static void vec_fonts_init(void)
+ {
+@@ -202,14 +219,6 @@ static void vec_fonts_init(void)
+         &s_vec_font_12, &s_vec_font_14, &s_vec_font_16,
+         &s_vec_font_22, &s_vec_font_32,
+     };
+-    static const int32_t text_sizes[] = { 12, 14, 16, 22, 32 };
+-    static const uint32_t text_caches[] = {
+-        LV_DEMO_CELLPHONE_FONT_CACHE_SM,
+-        LV_DEMO_CELLPHONE_FONT_CACHE_NORMAL,
+-        LV_DEMO_CELLPHONE_FONT_CACHE_HEADING,
+-        LV_DEMO_CELLPHONE_FONT_CACHE_LARGE,
+-        LV_DEMO_CELLPHONE_FONT_CACHE_CLOCK,
+-    };
+     /* Icon faces: only sizes the demo actually paints LV_SYMBOL_* at.
+      * Index 0 here pairs with text_fonts[1] (size 14, &s_vec_font_14),
+      * not text_fonts[0] -- s_vec_font_12 has no fallback by design. */
+@@ -219,15 +228,13 @@ static void vec_fonts_init(void)
+     };
+     static const int32_t icon_sizes[] = { 14, 16, 22, 32 };
+     static const uint32_t icon_text_idx[] = { 1, 2, 3, 4 };
+-    const uint32_t n_text = sizeof(text_sizes) / sizeof(text_sizes[0]);
++    const uint32_t n_text = TEXT_ROLE_COUNT;
+     const uint32_t n_icon = sizeof(icon_sizes) / sizeof(icon_sizes[0]);
+     uint32_t text_ok = 0, icon_ok = 0;
+ 
+-    for(uint32_t i = 0; i < n_text; i++) {
+-        if(lv_font_vec_init_ex(text_fonts[i], text_d, text_sizes[i], text_caches[i])
+-           != LV_RESULT_OK) goto fail;
+-        text_ok = i + 1;
+-    }
++    LV_UNUSED(text_d);
++    if(!vec_text_fonts_build(s_text_size_idx)) goto fail;
++    text_ok = n_text;
+     /* Icon fallback face: sparse FA5 subset. Size 22 is hot (6 home-grid
+      * glyphs painted in LV_EVENT_DRAW_MAIN every tick); the other sizes
+      * are touched once per screen by static labels and stay at L2=0. */
+@@ -264,8 +271,54 @@ fail:
+     for(uint32_t i = 0; i < text_ok; i++) {
+         text_fonts[i]->fallback = NULL;
+         lv_font_vec_deinit(text_fonts[i]);
++        s_text_cur_px[i] = 0;
+     }
+ }
++
++/* (Re)build the text fonts at a text size, in place: the lv_font_t addresses stay,
++ * so the shared font styles and the icon fallbacks need no change. A font is
++ * replaced only once its new instance exists; on failure the fonts already
++ * rebuilt are put back, and false says the size is the old one. */
++static bool vec_text_fonts_build(uint32_t size_idx)
++{
++    lv_font_t * const fonts[TEXT_ROLE_COUNT] = {
++        &s_vec_font_12, &s_vec_font_14, &s_vec_font_16,
++        &s_vec_font_22, &s_vec_font_32,
++    };
++    static const uint32_t caches[TEXT_ROLE_COUNT] = {
++        LV_DEMO_CELLPHONE_FONT_CACHE_SM,
++        LV_DEMO_CELLPHONE_FONT_CACHE_NORMAL,
++        LV_DEMO_CELLPHONE_FONT_CACHE_HEADING,
++        LV_DEMO_CELLPHONE_FONT_CACHE_LARGE,
++        LV_DEMO_CELLPHONE_FONT_CACHE_CLOCK,
++    };
++    int32_t old_px[TEXT_ROLE_COUNT];
++    lv_memcpy(old_px, s_text_cur_px, sizeof(old_px));
++
++    for(uint32_t i = 0; i < TEXT_ROLE_COUNT; i++) {
++        int32_t px = s_text_px[size_idx][i];
++        if(s_text_cur_px[i] == px) continue;
++        lv_font_t font;
++        if(lv_font_vec_init_ex(&font, &lv_font_vec_Montserrat_data, px, caches[i]) != LV_RESULT_OK) {
++            /* Undo: the old sizes were built before, so their memory is free again. */
++            for(uint32_t k = 0; k < i; k++) {
++                if(old_px[k] == 0 || s_text_cur_px[k] == old_px[k]) continue;
++                lv_font_t back;
++                if(lv_font_vec_init_ex(&back, &lv_font_vec_Montserrat_data, old_px[k], caches[k]) != LV_RESULT_OK) continue;
++                back.fallback = fonts[k]->fallback;
++                lv_font_vec_deinit(fonts[k]);
++                *fonts[k] = back;
++                s_text_cur_px[k] = old_px[k];
++            }
++            return false;
++        }
++        font.fallback = fonts[i]->fallback;
++        lv_font_vec_deinit(fonts[i]);
++        *fonts[i] = font;
++        s_text_cur_px[i] = px;
++    }
++    return true;
++}
+ #endif /* LV_USE_FONT_VEC */
+ 
+ const cellphone_motion_preset_t CELLPHONE_MOTION_STANDARD   = { 240, 220, lv_anim_path_ease_in_out };
+@@ -426,7 +479,7 @@ static const cellphone_app_entry_t s_apps[] = {
+  *  the whole active screen, hidden objects included. */
+ static lv_obj_t * s_kept_host[APP_COUNT];
+ static lv_obj_t * s_kept[APP_COUNT];
+-static uint32_t s_kept_theme[APP_COUNT];    /* theme its styles were last refreshed for */
++static uint32_t s_kept_style[APP_COUNT];    /* style_key() its styles were last refreshed for */
+ 
+ /**********************
+  *   GLOBAL FUNCTIONS
+@@ -506,6 +559,43 @@ void cellphone_theme_set(uint32_t idx)
+     s_active_theme_idx = idx;
+ }
+ 
++uint32_t cellphone_text_size_count(void)
++{
++#if LV_USE_FONT_VEC
++    return TEXT_SIZE_COUNT;
++#else
++    return 1;       /* the built-in bitmap fonts come in one size each */
++#endif
++}
++
++const char * cellphone_text_size_name(uint32_t idx)
++{
++    return idx < TEXT_SIZE_COUNT ? s_text_size_names[idx] : "";
++}
++
++uint32_t cellphone_text_size_active_index(void)
++{
++    return s_text_size_idx;
++}
++
++bool cellphone_text_size_set(uint32_t idx)
++{
++    if(idx >= cellphone_text_size_count()) return false;
++#if LV_USE_FONT_VEC
++    /* Before the first init only the index is taken; vec_fonts_init() uses it. */
++    if(s_vec_fonts_ready && !vec_text_fonts_build(idx)) return false;
++#endif
++    if(idx != s_text_size_idx) s_text_size_changed = true;
++    s_text_size_idx = idx;
++    return true;
++}
++
++/* What a kept app's styles were refreshed for: theme and text size. */
++static uint32_t style_key(void)
++{
++    return s_active_theme_idx | (s_text_size_idx << 16);
++}
++
+ uint32_t cellphone_screen_event_shown(void)
+ {
+     if(s_screen_event_shown == 0) s_screen_event_shown = lv_event_register_id();
+@@ -561,6 +651,13 @@ static void demo_default_theme_sync(void)
+                           s_active_theme_idx == 1 /* dark mode */,
+                           &s_vec_font_14);
+ #endif
++    /* The fonts were rebuilt in place: same pointers, so neither the shared font
++     * styles nor the default theme see a change, and the theme skips its report
++     * when nothing else changed. Labels must measure their text again. */
++    if(s_text_size_changed) {
++        s_text_size_changed = false;
++        lv_obj_report_style_change(NULL);
++    }
+ }
+ 
+ void lv_demo_cellphone(void)
+@@ -1152,7 +1249,7 @@ static void screen_close(lv_obj_t * scr, cellphone_screen_create_fn fn)
+     lv_obj_invalidate(scr);     /* lv_obj_set_parent() only redraws the new place */
+     lv_obj_set_parent(scr, s_kept_host[idx]);
+     s_kept[idx] = scr;
+-    s_kept_theme[idx] = s_active_theme_idx;
++    s_kept_style[idx] = style_key();
+ }
+ 
+ /* Put a kept screen back on top of the stack host. NULL if there is none. */
+@@ -1161,7 +1258,7 @@ static lv_obj_t * screen_reopen(cellphone_screen_create_fn fn)
+     int32_t idx = kept_index(fn);
+     if(idx < 0 || !s_kept[idx]) return NULL;
+ 
+-    if(s_kept_theme[idx] != s_active_theme_idx) kept_restyle((uint32_t)idx);
++    if(s_kept_style[idx] != style_key()) kept_restyle((uint32_t)idx);
+ 
+     lv_obj_t * scr = s_kept[idx];
+     s_kept[idx] = NULL;
+@@ -1201,7 +1298,7 @@ static uint32_t kept_hosts_hide(lv_display_t * disp)
+     return screen_cnt;
+ }
+ 
+-/* The theme changed while the app was closed. Report it to this app only, with the
++/* The theme or the text size changed while the app was closed. Report it to this app only, with the
+  * same LVGL call as for the open screens: the light theme sets properties the dark
+  * one doesn't, so the style caches and draw sizes must follow too. */
+ static void kept_restyle(uint32_t idx)
+diff --git a/demos/cellphone/lv_demo_cellphone_camera.c b/demos/cellphone/lv_demo_cellphone_camera.c
+index 402eb25f3a74c280a113c075bf72248e36b4c9ba..402e9c890757f94f773c4ff32698f5996f947923 100644
+--- a/demos/cellphone/lv_demo_cellphone_camera.c
++++ b/demos/cellphone/lv_demo_cellphone_camera.c
+@@ -24,6 +24,7 @@ static lv_obj_t * overlay_chip_create(lv_obj_t * parent, const char * text,
+                                       lv_color_t bg, lv_color_t fg);
+ static void focus_brackets_draw_cb(lv_event_t * e);
+ static void shutter_click_cb(lv_event_t * e);
++static void ev_label_size_cb(lv_event_t * e);
+ 
+ /**********************
+  *   GLOBAL FUNCTIONS
+@@ -144,6 +145,8 @@ lv_obj_t * cellphone_camera_create(lv_obj_t * parent)
+                                         CELLPHONE_FONT_SM, lv_color_white());
+     lv_obj_set_style_text_opa(ev_lbl, LV_OPA_80, 0);
+     lv_obj_align_to(ev_lbl, focus, LV_ALIGN_OUT_BOTTOM_MID, 0, 10);
++    /* align_to() places it once; keep it centered when the text size changes */
++    lv_obj_add_event_cb(ev_lbl, ev_label_size_cb, LV_EVENT_SIZE_CHANGED, focus);
+ 
+     /* Flash overlay (initially transparent, flashes white on shutter press) */
+     lv_obj_t * flash_overlay = lv_obj_create(viewfinder);
+@@ -280,4 +283,9 @@ static void shutter_click_cb(lv_event_t * e)
+                        lv_anim_path_ease_out);
+ }
+ 
++static void ev_label_size_cb(lv_event_t * e)
++{
++    lv_obj_align_to(lv_event_get_target(e), lv_event_get_user_data(e), LV_ALIGN_OUT_BOTTOM_MID, 0, 10);
++}
++
+ #endif /* LV_USE_DEMO_CELLPHONE */
+diff --git a/demos/cellphone/lv_demo_cellphone_common.h b/demos/cellphone/lv_demo_cellphone_common.h
+index 32826174875999bcb94b30f60eececeb4b553726..cc699f0b1429dfaf487b731d17afbb9ead3c60f5 100644
+--- a/demos/cellphone/lv_demo_cellphone_common.h
++++ b/demos/cellphone/lv_demo_cellphone_common.h
+@@ -125,6 +125,23 @@ uint32_t cellphone_theme_active_index(void);
+  */
+ void cellphone_theme_set(uint32_t idx);
+ 
++/** Number of text sizes: Normal and Small with vector fonts, else 1. */
++uint32_t cellphone_text_size_count(void);
++
++/** Display name of a text size, "" if out of range. */
++const char * cellphone_text_size_name(uint32_t idx);
++
++/** Index of the active text size, 0 = Normal. */
++uint32_t cellphone_text_size_active_index(void);
++
++/**
++ * Rebuild the text fonts at another size. The font objects stay where they are,
++ * so like cellphone_theme_set() this only takes effect on screen after
++ * lv_demo_cellphone_refresh_theme().
++ * @return false: out of memory or bad index; the text size is unchanged
++ */
++bool cellphone_text_size_set(uint32_t idx);
++
+ /* Convenience macros -- redirect through the active theme so every
+  * existing source file picks up theme changes with zero edits. */
+ #define CELLPHONE_COLOR_PRIMARY        (cellphone_theme_active()->primary)
+diff --git a/demos/cellphone/lv_demo_cellphone_settings.c b/demos/cellphone/lv_demo_cellphone_settings.c
+index c12063215601e88d97dea4cf2c9aa9c4656cd815..3478f6dd548ce74e9c13f4e9c46b82c828d2b51e 100644
+--- a/demos/cellphone/lv_demo_cellphone_settings.c
++++ b/demos/cellphone/lv_demo_cellphone_settings.c
+@@ -36,6 +36,7 @@ static void build_dropdown_opts(char * buf, uint32_t buf_size,
+                                 const char * (*get_name)(uint32_t idx), uint32_t count);
+ static const char * theme_name_at(uint32_t idx);
+ static void theme_dropdown_cb(lv_event_t * e);
++static void text_size_dropdown_cb(lv_event_t * e);
+ #if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
+     static const char * skin_name_at(uint32_t idx);
+     static const char * tint_name_at(uint32_t idx);
+@@ -157,6 +158,12 @@ static lv_obj_t * create_display_page(lv_obj_t * menu)
+     setting_dropdown(page, "Theme", buf,
+                      cellphone_theme_active_index(), theme_dropdown_cb);
+ 
++    if(cellphone_text_size_count() > 1) {
++        build_dropdown_opts(buf, sizeof(buf), cellphone_text_size_name, cellphone_text_size_count());
++        setting_dropdown(page, "Text size", buf,
++                         cellphone_text_size_active_index(), text_size_dropdown_cb);
++    }
++
+ #if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
+     build_dropdown_opts(buf, sizeof(buf), skin_name_at, cellphone_skin_count());
+     setting_dropdown(page, "Device Skin", buf,
+@@ -361,6 +368,20 @@ static void theme_dropdown_cb(lv_event_t * e)
+     lv_demo_cellphone_refresh_theme();
+ }
+ 
++static void text_size_dropdown_cb(lv_event_t * e)
++{
++    lv_obj_t * dd = lv_event_get_target(e);
++    uint32_t sel = lv_dropdown_get_selected(dd);
++    if(sel == cellphone_text_size_active_index()) return;
++
++    if(!cellphone_text_size_set(sel)) {
++        lv_dropdown_set_selected(dd, cellphone_text_size_active_index());
++        return;
++    }
++
++    lv_demo_cellphone_refresh_theme();
++}
++
+ #if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
+ 
+ static const char * skin_name_at(uint32_t idx)
