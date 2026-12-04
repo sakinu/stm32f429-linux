@@ -13,7 +13,7 @@ Steps (see docs/RemoteUpdate.md):
   2. reset the board through the ST-Link and wait for the shell   (--no-reset: skip)
   3. per file: start /root/bin/swdrecv on the board, write the file into its RAM
      buffers over SWD (it writes them next to DEST), check the cksum, then
-     rename it over DEST. No compression: busybox zcat calls setjmp, which
+     rename it over DEST. No compression: before musl patch 0025 busybox zcat called a broken setjmp, which
      hangs this board (docs/RemoteUpdate.md)
   4. reset again, so the next run starts from fresh memory       (--no-final-reset: skip)
 

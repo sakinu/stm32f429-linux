@@ -96,9 +96,9 @@ hw_reset，下一次量測從乾淨的記憶體開始
 
 ## 正確性
 
-- **不壓縮：** 板上不能解壓。busybox 的 `zcat`/`gunzip` 會呼叫 `setjmp`，而 musl FDPIC 的 `setjmp`
-  會執行 FPA 指令觸發 UsageFault（見 `Board.md`）。2026-12-04 第一次上板就因此當機：即使是子行程，
-  kernel 也停在 `__invalid_entry`，整片板子要 reset。
+- **不壓縮：** 當初板上不能解壓：musl patch `0025` 之前，busybox 的 `zcat`/`gunzip` 呼叫 `setjmp` 會執行
+  FPA 指令觸發 UsageFault。2026-12-04 第一次上板就因此當機：即使是子行程，kernel 也停在
+  `__invalid_entry`，整片板子要 reset。`0025` 之後 `zcat` 可以用了，但還沒改回壓縮傳輸。
 - **一定要比對 `cksum`：** 工具比對板上與主機的 POSIX `cksum`（值與大小都要相同），不只看指令的結束碼。
 - **先寫暫存檔再 rename：** 傳到一半失敗，`DEST` 仍是舊版。執行中的程式不會遇到 `ETXTBSY`，
   因為舊檔沒有被覆寫。

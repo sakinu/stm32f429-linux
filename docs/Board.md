@@ -19,12 +19,14 @@
 
 | 不要做 | 後果 | 改用 |
 |---|---|---|
-| `[ … ]` / `test` | musl 的 FDPIC `setjmp` 以 PC 相對位址讀 `__hwcap`，讀到錯值後執行 FPA 指令 → UsageFault → panic | `read x < FILE 2>/dev/null && …` 判斷檔案是否存在 |
 | `while read l; do …; done < FILE` | 只有第一次從檔案讀，之後改讀 console，shell 卡住 | `busybox cat FILE`。已卡住時一次送一個 Ctrl-D，看到 prompt 就停 |
 | 在 prompt 送 Ctrl-D | PID 1 結束 → panic | 不要送 |
 | 前景執行會阻塞的程式 | 沒有 controlling tty，Ctrl-C 無效 | 加 `&`，用 `kill PID` 結束 |
 | 直接打 `ps`、`cat` | 沒有 applet symlink | `busybox ps`；`busybox --list` 看有哪些 |
-| `busybox zcat`、`gunzip` 等解壓 applet | 同樣呼叫 `setjmp`。即使在子行程，UsageFault 也讓 kernel 停在 `__invalid_entry`，整片板子卡死 | 在主機解壓，或傳未壓縮的檔案（`swdpush` 就是這樣） |
+
+`[ … ]`／`test`、`busybox zcat` 從 musl patch `0025` 起可以用（2026-12-05 燒錄）。之前 FDPIC 的 `setjmp`
+會讀錯 `__hwcap` 而執行 FPA 指令，PID 1 用到就 panic，子行程用到也會讓 kernel 卡死。如果 flash 上是更早
+的 romfs，這兩件事仍然不能做。
 
 ## 記憶體
 
