@@ -37,6 +37,7 @@ ST_RECEIVING, ST_DONE, ST_ERROR = 1, 2, 3
 BOARD_LOCK = "/tmp/stm32-board.lock"     # whole session: reset + transfer + reset
 STLINK_LOCK = "/tmp/swoprof.lock"        # the ST-Link, shared with swoprof/screenshot/reset
 TCL_PORT = 6666
+START_S = 15                             # wait this long for swdrecv to print its ctl address
 
 
 class Fail(Exception):
@@ -144,7 +145,7 @@ def parse_ctl(out):
         if line.startswith("SWDRECV ctl="):
             f = dict(kv.split("=") for kv in line.split()[1:])
             return int(f["ctl"], 16), int(f["pid"])
-    raise Fail(3, f"swdrecv did not start: {out.strip()[-200:]!r}")
+    raise Fail(3, f"swdrecv did not start within {START_S} s: {out.strip()[-200:]!r}")
 
 
 def host_cksum(path):
@@ -160,7 +161,16 @@ def push_file(con, target, src, dest, idle_s=30):
     new = dest + ".swdpush-new"
     q = shlex.quote
 
-    out, rc = con.run(f"/root/bin/swdrecv -t {idle_s:g} {q(new)} & busybox sleep 1", timeout=10)
+    # swdrecv's output goes to a file: after a reset its first start is slow (cold
+    # cache), and console output that arrives after the prompt is dropped.
+    log_f = dest + ".swdpush-log"
+    con.run(f"/root/bin/swdrecv -t {idle_s:g} {q(new)} > {q(log_f)} 2>&1 &", timeout=10)
+    end = time.time() + START_S
+    while True:
+        out, rc = con.run(f"busybox sleep 0.5; busybox cat {q(log_f)}", timeout=10)
+        if "SWDRECV" in out or time.time() > end:
+            break
+    con.run(f"busybox rm -f {q(log_f)}", timeout=10)
     ctl, pid = parse_ctl(out)
     w = lambda i: ctl + 4 * i                       # noqa: E731
     head = target.read_words(ctl, W_SLOT0 + 4 * 2)
