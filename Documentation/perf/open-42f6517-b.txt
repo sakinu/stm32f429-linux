@@ -1,0 +1,40 @@
+home             used 282360 in 1180  free 497428 in  13  biggest 387832  frag 0.220  cur_used 282360  max_used 286020  (try 1)
+1 phone       open 2.06s flips [1.12, 2.06]  back 1.87s (3 flips)
+in phone         used  56688 in 1415  free 722068 in  36  biggest 622088  frag 0.138  cur_used  56688  max_used 290432  (try 1)
+1 contacts    open 1.46s flips [1.12, 1.46]  back 1.86s (3 flips)
+in contacts      used  56788 in 1416  free 721960 in  37  biggest 622088  frag 0.138  cur_used  56788  max_used 295112  (try 1)
+1 messages    open 1.49s flips [1.11, 1.49]  back 2.89s CLOCK (4 flips)
+in messages      used  56860 in 1416  free 721884 in  38  biggest 622088  frag 0.138  cur_used  56860  max_used 295152  (try 1)
+1 calculator  open 2.01s flips [1.09, 2.01]  back 1.84s (3 flips)
+in calculator    used  67568 in 1746  free 709856 in  38  biggest 622088  frag 0.124  cur_used  67568  max_used 302528  (try 1)
+in music         no consistent snapshot (heap busy)
+1 photos      open 2.37s flips [1.13, 2.37]  back 1.85s (3 flips)
+in photos        used 144672 in 2084  free 631440 in  28  biggest 622088  frag 0.015  cur_used 144672  max_used 395420  (try 1)
+1 camera      open 2.08s flips [1.11, 2.08]  back 1.86s (3 flips)
+in camera        used 149756 in 2216  free 625828 in  28  biggest 622088  frag 0.006  cur_used 149756  max_used 395420  (try 1)
+1 settings    open 3.77s flips [1.12, 3.77]  back 1.73s (2 flips)
+in settings      used 163520 in 2547  free 610624 in  57  biggest 375024  frag 0.386  cur_used 163520  max_used 398528  (try 1)
+1 calllog     open 5.12s CLOCK flips [1.11, 3.35, 5.12]  back 1.86s (3 flips)
+in calllog       used 181208 in 3019  free 590944 in  83  biggest 375024  frag 0.365  cur_used 181208  max_used 416564  (try 1)
+in snake         used 181312 in 3021  free 590852 in  78  biggest 375024  frag 0.365  cur_used 181316  max_used 419800  (try 4)
+in pong          used 183392 in 3079  free 588668 in  46  biggest 375024  frag 0.363  cur_used 183392  max_used 419876  (try 9)
+in tetris        used 181724 in 3032  free 590416 in  73  biggest 375024  frag 0.365  cur_used 181564  max_used 419876  (try 1)
+home, all kept   used 415932 in 3038  free 356184 in  73  biggest 140768  frag 0.605  cur_used 415932  max_used 419876  (try 2)
+2 phone       open 1.47s flips [1.12, 1.47]  back 1.85s (3 flips)
+2 contacts    open 1.47s flips [1.13, 1.47]  back 1.85s (3 flips)
+2 messages    open 1.49s flips [1.09, 1.49]  back 1.86s (3 flips)
+2 calculator  open 1.44s flips [1.1, 1.44]  back 1.84s (3 flips)
+2 photos      open 1.51s flips [1.11, 1.51]  back 1.84s (3 flips)
+2 camera      open 1.52s flips [1.09, 1.52]  back 1.86s CLOCK (4 flips)
+2 settings    open 1.44s flips [1.12, 1.44]  back 1.70s (2 flips)
+2 calllog     open 1.53s flips [1.09, 1.53]  back 1.87s (3 flips)
+home after       used 416292 in 3035  free 355844 in  71  biggest 140768  frag 0.604  cur_used 416292  max_used 420404  (try 1)
+SUM phone       first 2.06  reopen median 1.47 (n=1)  back median 1.86
+SUM contacts    first 1.46  reopen median 1.47 (n=1)  back median 1.85
+SUM messages    first 1.49  reopen median 1.49 (n=1)  back median 1.86
+SUM calculator  first 2.01  reopen median 1.44 (n=1)  back median 1.84
+SUM photos      first 2.37  reopen median 1.51 (n=1)  back median 1.85
+SUM camera      first 2.08  reopen median 1.52 (n=1)  back median 1.86
+SUM settings    first 3.77  reopen median 1.44 (n=1)  back median 1.71
+SUM calllog     first 5.12 (clock in window)  reopen median 1.53 (n=1)  back median 1.86
+script time 381 s

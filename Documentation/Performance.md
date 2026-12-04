@@ -56,19 +56,26 @@
   的 Contacts、Calculator、Camera、Call Log 多出 2.5–4 s 的晚翻頁，而且隔一個 App 出現一次，
   符合每個 App 約 30 秒、時鐘 60 秒的節奏。比較時看沒有晚翻頁的值；`ee93cde` 的 Phone 0.9 s
   可能也是同一原因。
+- `42f6517` 之後的工具會比對窗口前後的狀態列時鐘像素，時鐘在窗口內重畫的值標 `CLOCK`，
+  不計入中位數。第一輪是首次開啟（窗口 5 s），第二輪起是再次開啟。
+- 首次開啟（`42f6517`，扣掉約 1.1 s）：Phone 0.95 s、Calculator 0.9 s、Photos 1.25 s、
+  Camera 0.95 s、Settings 2.65 s、Call Log 約 2.25 s（兩次都有時鐘落在窗口內，取時鐘之前的翻頁），
+  與 `8385dcc` 每次重建時相近。Contacts、Messages 已先被標題列測試開過，不算首次。
 - Music 有跑馬燈持續翻頁，這個量法量不出開啟時間。
 - 原始輸出裡 Camera 的 `NOT OPENED` 是工具誤判（heap 顯示有開啟）；第一段在第二輪中途逾時，所以
   Photos 之後的 App 只有一輪，後面那段補量了四個 App 的兩輪。
 
 ## 量法
 
-1. reset → 走訪（Photos、Settings、Snake、DOOM、Photos）→ 量。同一個 `7a4e16d` 在別的狀態量到
-   7.25 s 和 7.64 s，原因未查，所以比較版本時步驟要相同。
-2. 換主題：Settings → Display，輪流選 Olive 和 Dark 8 次。經 SWD 輪詢 framebuffer 上 8 個點，
-   取最後一次變化的時間。
-3. 滑動：桌面左右滑 12 次，做兩輪。經 SWD 輪詢 LTDC 的 framebuffer 位址，翻頁一次算一幀。
+1. reset → 走訪 → 量。同一個 `7a4e16d` 在別的狀態量到 7.25 s 和 7.64 s，原因未查，所以比較版本
+   時步驟要相同。到 `42f6517` 為止走訪是 Photos、Settings、Snake、DOOM、Photos；之後只走 DOOM，
+   接著依序測標題列、開啟全部 App（全部常駐）、換主題、滑動。
+2. 換主題：Settings → Display，輪流選 Olive 和 Dark，到 `42f6517` 為止 8 次，之後 10 次。經 SWD
+   輪詢 framebuffer 上 8 個點，取最後一次變化的時間。
+3. 滑動：桌面左右滑 10–12 次。經 SWD 輪詢 LTDC 的 framebuffer 位址，翻頁一次算一幀。
    觸控事件經 UART 注入，約每 0.1 s 一點，所以拖曳階段的幀率受輸入限制。
-4. heap：經 SWD 讀 LVGL 的 TLSF pool，每次換主題後讀一次。
+4. heap：經 SWD 讀 LVGL 的 TLSF pool，每次換主題後讀一次。到 `42f6517` 為止另外換 20 次，之後和
+   第 2 項共用那 10 次。
 5. 時間分布：SWO 取樣 10 s，取樣期間換一次主題，再按時間切段看每段在跑什麼函式。不切段的話，
    閒置時間會混進平均，看不出瓶頸。
 
