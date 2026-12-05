@@ -1,0 +1,371 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Sat, 5 Dec 2026 20:18:08 +0800
+Subject: [PATCH] perf(refr): walk the areas with the same top widget once
+
+- areas covered by the same top widget are drawn in one tree walk over
+  their bounding box; SW and DMA2D tasks run once per area, so the gaps
+  are not redrawn; overlaps are split first so nothing blends twice
+- off by default (lv_refr_mr_enable), LV_OS_NONE only
+- board: Music list 215 -> 168 ms per frame; host: same pixels
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ src/core/lv_refr.c             | 122 ++++++++++++++++++++++++++++++++-
+ src/core/lv_refr_private.h     |   7 ++
+ src/draw/dma2d/lv_draw_dma2d.c |  87 ++++++++++++++---------
+ src/draw/sw/lv_draw_sw.c       |  16 ++++-
+ 4 files changed, 197 insertions(+), 35 deletions(-)
+
+diff --git a/src/core/lv_refr.c b/src/core/lv_refr.c
+index 4f6012ca70b3c4c65f76eb17881b5ed0619a046f..16ae6d74c4256c5177ae31fd2320503c51d2300e 100644
+--- a/src/core/lv_refr.c
++++ b/src/core/lv_refr.c
+@@ -34,6 +34,7 @@
+  *  STATIC PROTOTYPES
+  **********************/
+ static void lv_refr_join_area(void);
++static void refr_invalid_areas_grouped(void);
+ static void refr_invalid_areas(void);
+ static void refr_sync_areas(void);
+ static void refr_area(const lv_area_t * area_p, int32_t y_offset);
+@@ -66,6 +67,42 @@ static bool alpha_test_area_on_obj(lv_obj_t * obj, const lv_area_t * area);
+     #define LV_TRACE_REFR(...)
+ #endif
+ 
++/*Multi-rect refresh: the areas that start drawing from the same top widget are
++ *walked once over their bounding box, and each draw task is rasterized only
++ *inside the real areas. The tree walk (events, style lookups) then runs once
++ *for all of them instead of once per area, and the gaps are not redrawn.
++ *Only the SW unit without threads and the DMA2D unit clip per area, so it is
++ *off by default and limited to LV_OS_NONE.*/
++#define LV_REFR_MR_MAX (LV_INV_BUF_SIZE * 4)
++int lv_refr_mr_enable;
++lv_area_t lv_refr_mr_rects[LV_REFR_MR_MAX];
++int lv_refr_mr_cnt;
++lv_layer_t * lv_refr_mr_layer;
++static bool mr_top_set;
++static lv_obj_t * mr_top[2];
++
++/*Add `a` minus the rects already in the list, so the list stays disjoint:
++ *a draw task runs once per rect, and an overlap would blend twice.*/
++static bool mr_add(const lv_area_t * a, int from)
++{
++    int k;
++    for(k = from; k < lv_refr_mr_cnt; k++) {
++        const lv_area_t * e = &lv_refr_mr_rects[k];
++        if(!lv_area_is_on(a, e)) continue;
++        lv_area_t p;
++        bool ok = true;
++        int32_t y1 = a->y1, y2 = a->y2;
++        if(a->y1 < e->y1) { p = *a; p.y2 = e->y1 - 1; ok &= mr_add(&p, k + 1); y1 = e->y1; }
++        if(a->y2 > e->y2) { p = *a; p.y1 = e->y2 + 1; ok &= mr_add(&p, k + 1); y2 = e->y2; }
++        if(a->x1 < e->x1) { p = *a; p.y1 = y1; p.y2 = y2; p.x2 = e->x1 - 1; ok &= mr_add(&p, k + 1); }
++        if(a->x2 > e->x2) { p = *a; p.y1 = y1; p.y2 = y2; p.x1 = e->x2 + 1; ok &= mr_add(&p, k + 1); }
++        return ok;
++    }
++    if(lv_refr_mr_cnt >= LV_REFR_MR_MAX) return false;
++    lv_refr_mr_rects[lv_refr_mr_cnt++] = *a;
++    return true;
++}
++
+ /**********************
+  *   GLOBAL FUNCTIONS
+  **********************/
+@@ -121,6 +158,15 @@ void lv_obj_redraw(lv_layer_t * layer, lv_obj_t * obj)
+         LV_PROFILER_REFR_END;
+         return;
+     }
++    if(lv_refr_mr_cnt && layer == lv_refr_mr_layer) {
++        /*Skip widgets that touch none of the real areas*/
++        int k;
++        for(k = 0; k < lv_refr_mr_cnt; k++) if(lv_area_is_on(&obj_coords_ext, &lv_refr_mr_rects[k])) break;
++        if(k == lv_refr_mr_cnt) {
++            LV_PROFILER_REFR_END;
++            return;
++        }
++    }
+     /*If the object is visible on the current clip area*/
+     layer->_clip_area = clip_coords_for_obj;
+ 
+@@ -800,6 +846,16 @@ static void refr_invalid_areas(void)
+     disp_refr->last_part = 0;
+     disp_refr->rendering_in_progress = true;
+ 
++    if(LV_USE_OS == LV_OS_NONE && lv_refr_mr_enable && disp_refr->tile_cnt == 1 &&
++       (disp_refr->render_mode == LV_DISPLAY_RENDER_MODE_DIRECT ||
++        disp_refr->render_mode == LV_DISPLAY_RENDER_MODE_FULL)) {
++        refr_invalid_areas_grouped();
++        lv_display_send_event(disp_refr, LV_EVENT_RENDER_READY, NULL);
++        disp_refr->rendering_in_progress = false;
++        LV_PROFILER_REFR_END;
++        return;
++    }
++
+     for(i = 0; i < (int32_t)disp_refr->inv_p; i++) {
+         /*Refresh the unjoined areas*/
+         if(disp_refr->inv_area_joined[i]) continue;
+@@ -857,6 +913,60 @@ static void refr_invalid_areas(void)
+     LV_PROFILER_REFR_END;
+ }
+ 
++static void refr_invalid_areas_grouped(void)
++{
++    lv_display_t * d = disp_refr;
++    static lv_obj_t * tops[LV_INV_BUF_SIZE][2];
++    static uint8_t done[LV_INV_BUF_SIZE];
++    lv_obj_t * act = lv_display_get_screen_active(d);
++    int32_t n = d->inv_p;
++    int32_t i, k;
++
++    /*The widget each area starts drawing from (the top one that covers it)*/
++    for(i = 0; i < n; i++) {
++        done[i] = d->inv_area_joined[i];
++        if(done[i]) continue;
++        tops[i][0] = lv_refr_get_top_obj(&d->inv_areas[i], act);
++        tops[i][1] = d->prev_scr ? lv_refr_get_top_obj(&d->inv_areas[i], d->prev_scr) : NULL;
++    }
++
++    for(i = 0; i < n; i++) {
++        if(done[i]) continue;
++        lv_area_t bbox = d->inv_areas[i];
++        bool ok = true;
++        lv_refr_mr_cnt = 0;
++        for(k = i; k < n; k++) {
++            if(done[k] || tops[k][0] != tops[i][0] || tops[k][1] != tops[i][1]) continue;
++            done[k] = 1;
++            if(!mr_add(&d->inv_areas[k], 0)) ok = false;
++            lv_area_join(&bbox, &bbox, &d->inv_areas[k]);
++        }
++
++        bool more = false;
++        for(k = i + 1; k < n; k++) if(!done[k]) more = true;
++        d->last_area = more ? 0 : 1;
++        d->last_part = 1;
++
++        if(ok) {
++            /*The top widget covers each area, so the walk can start there*/
++            mr_top_set = true;
++            mr_top[0] = tops[i][0];
++            mr_top[1] = tops[i][1];
++        }
++        /*With one area there is nothing to clip. With too many pieces the
++         *bounding box is drawn whole, from its own top widget.*/
++        if(ok && lv_refr_mr_cnt > 1) lv_refr_mr_layer = d->layer_head;
++        else lv_refr_mr_cnt = 0;
++
++        refr_area(&bbox, 0);
++
++        mr_top_set = false;
++        lv_refr_mr_cnt = 0;
++        lv_refr_mr_layer = NULL;
++        draw_buf_flush(d);
++    }
++}
++
+ /**
+  * Reshape the draw buffer if required
+  * @param layer  pointer to a layer which will be drawn
+@@ -1089,9 +1199,15 @@ static void refr_configured_layer(lv_layer_t * layer)
+     lv_obj_t * top_prev_scr = NULL;
+ 
+     /*Get the most top object which is not covered by others*/
+-    top_act_scr = lv_refr_get_top_obj(&layer->_clip_area, lv_display_get_screen_active(disp_refr));
+-    if(disp_refr->prev_scr) {
+-        top_prev_scr = lv_refr_get_top_obj(&layer->_clip_area, disp_refr->prev_scr);
++    if(mr_top_set) {
++        top_act_scr = mr_top[0];
++        top_prev_scr = mr_top[1];
++    }
++    else {
++        top_act_scr = lv_refr_get_top_obj(&layer->_clip_area, lv_display_get_screen_active(disp_refr));
++        if(disp_refr->prev_scr) {
++            top_prev_scr = lv_refr_get_top_obj(&layer->_clip_area, disp_refr->prev_scr);
++        }
+     }
+ 
+     /*Draw a bottom layer background if there is no top object*/
+diff --git a/src/core/lv_refr_private.h b/src/core/lv_refr_private.h
+index 707a7674094fa24fec80d6757aa104e0181e2004..f84f6dcb76300e09f8e8da0373d7b88022f97452 100644
+--- a/src/core/lv_refr_private.h
++++ b/src/core/lv_refr_private.h
+@@ -78,6 +78,13 @@ void lv_obj_refr(lv_layer_t * layer, lv_obj_t * obj);
+  *      MACROS
+  **********************/
+ 
++/*Multi-rect refresh (see lv_refr.c): while lv_refr_mr_cnt > 0, draw tasks on
++ *lv_refr_mr_layer are rasterized once per rect, clipped to it.*/
++extern int lv_refr_mr_enable;
++extern int lv_refr_mr_cnt;
++extern lv_area_t lv_refr_mr_rects[];
++extern lv_layer_t * lv_refr_mr_layer;
++
+ #ifdef __cplusplus
+ } /*extern "C"*/
+ #endif
+diff --git a/src/draw/dma2d/lv_draw_dma2d.c b/src/draw/dma2d/lv_draw_dma2d.c
+index 9666eb8d930114db785ed4004d7baca7e6f403f6..ccd29961ef5342ff779b1a94202cb787c1935a95 100644
+--- a/src/draw/dma2d/lv_draw_dma2d.c
++++ b/src/draw/dma2d/lv_draw_dma2d.c
+@@ -8,6 +8,7 @@
+  *********************/
+ 
+ #include "lv_draw_dma2d_private.h"
++#include "../../core/lv_refr_private.h"
+ #if LV_USE_DRAW_DMA2D
+ 
+ #include "../sw/lv_draw_sw.h"
+@@ -33,6 +34,7 @@
+ 
+ static int32_t evaluate_cb(lv_draw_unit_t * draw_unit, lv_draw_task_t * task);
+ static int32_t dispatch_cb(lv_draw_unit_t * draw_unit, lv_layer_t * layer);
++static void start_transfer(lv_draw_task_t * t, lv_layer_t * layer);
+ static int32_t delete_cb(lv_draw_unit_t * draw_unit);
+ #if LV_DRAW_DMA2D_ASYNC
+     static int32_t wait_finish_cb(lv_draw_unit_t * u);
+@@ -280,42 +282,14 @@ static int32_t evaluate_cb(lv_draw_unit_t * draw_unit, lv_draw_task_t * task)
+     return 0;
+ }
+ 
+-static int32_t dispatch_cb(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
++static void start_transfer(lv_draw_task_t * t, lv_layer_t * layer)
+ {
+-    lv_draw_dma2d_unit_t * draw_dma2d_unit = (lv_draw_dma2d_unit_t *) draw_unit;
+-
+-    if(draw_dma2d_unit->task_act) {
+-#if LV_DRAW_DMA2D_ASYNC
+-        /*Return immediately if it's busy with draw task*/
+-        return LV_DRAW_UNIT_IDLE;
+-#else
+-        if(!check_transfer_completion()) {
+-            return LV_DRAW_UNIT_IDLE;
+-        }
+-        post_transfer_tasks(draw_dma2d_unit);
+-#endif
+-    }
+-
+-    lv_draw_task_t * t = lv_draw_get_available_task(layer, NULL, DRAW_UNIT_ID_DMA2D);
+-    if(t == NULL) {
+-        return LV_DRAW_UNIT_IDLE;
+-    }
+-
+-    void * buf = lv_draw_layer_alloc_buf(layer);
+-    if(buf == NULL) {
+-        return LV_DRAW_UNIT_IDLE;
+-    }
+-
+-    t->state = LV_DRAW_TASK_STATE_IN_PROGRESS;
+-    t->draw_unit = draw_unit;
+-    draw_dma2d_unit->task_act = t;
+-
+     if(t->type == LV_DRAW_TASK_TYPE_FILL) {
+         lv_draw_fill_dsc_t * dsc = t->draw_dsc;
+         const lv_area_t * coords = &t->area;
+         lv_area_t clipped_coords;
+         if(!lv_area_intersect(&clipped_coords, coords, &t->clip_area)) {
+-            return LV_DRAW_UNIT_IDLE;
++            return;
+         }
+ 
+         void * dest = lv_draw_layer_go_to_xy(layer,
+@@ -343,7 +317,7 @@ static int32_t dispatch_cb(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
+         const lv_area_t * coords = &t->area;
+         lv_area_t clipped_coords;
+         if(!lv_area_intersect(&clipped_coords, coords, &t->clip_area)) {
+-            return LV_DRAW_UNIT_IDLE;
++            return;
+         }
+ 
+         if(dsc->opa >= LV_OPA_MAX) {
+@@ -353,6 +327,57 @@ static int32_t dispatch_cb(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
+             lv_draw_dma2d_image(t, dsc, &t->area);
+         }
+     }
++}
++
++static int32_t dispatch_cb(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
++{
++    lv_draw_dma2d_unit_t * draw_dma2d_unit = (lv_draw_dma2d_unit_t *) draw_unit;
++
++    if(draw_dma2d_unit->task_act) {
++#if LV_DRAW_DMA2D_ASYNC
++        /*Return immediately if it's busy with draw task*/
++        return LV_DRAW_UNIT_IDLE;
++#else
++        if(!check_transfer_completion()) {
++            return LV_DRAW_UNIT_IDLE;
++        }
++        post_transfer_tasks(draw_dma2d_unit);
++#endif
++    }
++
++    lv_draw_task_t * t = lv_draw_get_available_task(layer, NULL, DRAW_UNIT_ID_DMA2D);
++    if(t == NULL) {
++        return LV_DRAW_UNIT_IDLE;
++    }
++
++    void * buf = lv_draw_layer_alloc_buf(layer);
++    if(buf == NULL) {
++        return LV_DRAW_UNIT_IDLE;
++    }
++
++    t->state = LV_DRAW_TASK_STATE_IN_PROGRESS;
++    t->draw_unit = draw_unit;
++    draw_dma2d_unit->task_act = t;
++
++    if(lv_refr_mr_cnt && t->target_layer == lv_refr_mr_layer) {
++        /*One transfer per real area, not the gaps between them*/
++        lv_area_t clip_ori = t->clip_area;
++        bool started = false;
++        int k;
++        for(k = 0; k < lv_refr_mr_cnt; k++) {
++            if(!lv_area_intersect(&t->clip_area, &clip_ori, &lv_refr_mr_rects[k])) continue;
++            if(!lv_area_is_on(&t->_real_area, &t->clip_area)) continue;
++#if !LV_DRAW_DMA2D_ASYNC
++            if(started) while(!check_transfer_completion()) {}
++#endif
++            start_transfer(t, layer);
++            started = true;
++        }
++        t->clip_area = clip_ori;
++    }
++    else {
++        start_transfer(t, layer);
++    }
+ 
+     lv_draw_dispatch_request();
+ 
+diff --git a/src/draw/sw/lv_draw_sw.c b/src/draw/sw/lv_draw_sw.c
+index 80dbc334e3623010796ca2a31bf8c775e751fa8b..0e6ccad508b328aa7a42897e798c0ee77f4475d3 100644
+--- a/src/draw/sw/lv_draw_sw.c
++++ b/src/draw/sw/lv_draw_sw.c
+@@ -8,6 +8,7 @@
+  *********************/
+ #include "lv_draw_sw_private.h"
+ #include "../lv_draw_private.h"
++#include "../../core/lv_refr_private.h"
+ #if LV_USE_DRAW_SW
+ 
+ #include "../../display/lv_display_private.h"
+@@ -327,7 +328,20 @@ static int32_t dispatch(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
+     t->state = LV_DRAW_TASK_STATE_IN_PROGRESS;
+     draw_sw_unit->task_act = t;
+ 
+-    execute_drawing(t);
++    if(lv_refr_mr_cnt && t->target_layer == lv_refr_mr_layer) {
++        /*Rasterize only inside the real areas, not the gaps between them*/
++        lv_area_t clip_ori = t->clip_area;
++        int k;
++        for(k = 0; k < lv_refr_mr_cnt; k++) {
++            if(!lv_area_intersect(&t->clip_area, &clip_ori, &lv_refr_mr_rects[k])) continue;
++            if(!lv_area_is_on(&t->_real_area, &t->clip_area)) continue;
++            execute_drawing(t);
++        }
++        t->clip_area = clip_ori;
++    }
++    else {
++        execute_drawing(t);
++    }
+     draw_sw_unit->task_act->state = LV_DRAW_TASK_STATE_FINISHED;
+     draw_sw_unit->task_act = NULL;
+ 

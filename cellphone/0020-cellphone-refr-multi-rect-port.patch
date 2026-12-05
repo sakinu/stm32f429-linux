@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Sat, 5 Dec 2026 20:18:13 +0800
+Subject: [PATCH] feat(main): turn on the multi-rect refresh, LV_MR=0 turns it
+ off
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ src/main.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/main.c b/src/main.c
+index 109cebb5cdbb4f5fa2859c534f26098623bbe44c..88d6d75d56c7b713ccdb90769e6d6390aca89f21 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -164,6 +164,12 @@ int main(int argc, char ** argv)
+ 
+     /* Initialize LVGL. */
+     lv_init();
++    {
++        /*Multi-rect refresh (lvgl lv_refr.c), LV_MR=0 turns it off*/
++        extern int lv_refr_mr_enable;
++        const char * mr = getenv("LV_MR");
++        lv_refr_mr_enable = !(mr && mr[0] == '0');
++    }
+ 
+     /* Initialize the configured backend */
+     if(driver_backends_init_backend(selected_backend) == -1) {
