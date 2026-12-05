@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Sat, 5 Dec 2026 20:18:08 +0800
+Subject: [PATCH] perf(draw_label): stop a line at the right edge of the clip
+ area
+
+- the letters after it are invisible and only cost a glyph lookup each
+- underline, strikethrough and recolor still draw the whole line
+- board: Music list 245 -> 215 ms per frame; host: same pixels
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ src/draw/lv_draw_label.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/src/draw/lv_draw_label.c b/src/draw/lv_draw_label.c
+index e91a0d68f67379ef68c90adde6ed75144e1fdf0b..e00d9c608acfa7094c408638bd4e4690d7cfcb64 100644
+--- a/src/draw/lv_draw_label.c
++++ b/src/draw/lv_draw_label.c
+@@ -352,6 +352,16 @@ void lv_draw_label_iterate_characters(lv_draw_task_t * t, const lv_draw_label_ds
+     lv_color_t recolor = lv_color_black(); /* Holds the selected color inside the recolor command */
+     uint8_t is_first_space_after_cmd = 0;
+ 
++    /*Letters only move right along a line, so once the pen passes the clip
++     *area the rest of the line is invisible and can be skipped, saving a glyph
++     *lookup per letter. A line height of slack covers glyphs that reach left
++     *of the pen. Underline and strikethrough need the full line width, and
++     *recolor commands carry state across lines, so those draw the whole line.*/
++    bool stop_at_clip = dsc->letter_space >= 0 &&
++                        (dsc->decor & (LV_TEXT_DECOR_UNDERLINE | LV_TEXT_DECOR_STRIKETHROUGH)) == 0 &&
++                        (dsc->flag & LV_TEXT_FLAG_RECOLOR) == 0;
++    int32_t stop_x = t->clip_area.x2 + line_height_font;
++
+     /*Write out all lines*/
+     while(remaining_len && dsc->text[line_start] != '\0') {
+         pos.x += x_ofs;
+@@ -378,6 +388,8 @@ void lv_draw_label_iterate_characters(lv_draw_task_t * t, const lv_draw_label_ds
+ #endif
+ 
+         while(next_char_offset < remaining_len && next_char_offset < line_end - line_start) {
++            if(stop_at_clip && pos.x > stop_x) break;
++
+             uint32_t logical_char_pos = 0;
+ 
+             /* Check if the text selection is enabled */
