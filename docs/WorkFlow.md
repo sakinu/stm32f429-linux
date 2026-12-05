@@ -119,8 +119,8 @@ make doom-rebuild
 的原始碼修改 —— 這是這次工作階段一開始容易搞混的地方，改了 DOOM 原始碼後永遠
 要用 `doom-rebuild`。
 
-會編出兩個 binary：`doomdrm`（雙緩衝）跟 `doomdrm-single`（單緩衝，A/B 效能比較
-用，靠 `-DDOOM_FORCE_SINGLE` 編譯期切換）。
+會編出兩個 binary：`doomdrm-single`（單緩衝，預設，cellphone 用這個）跟 `doomdrm`
+（雙緩衝，靠 `-DDOOM_DOUBLE_BUFFER` 編譯期切換）。
 
 > DOOM 的建置依賴 `cellphone/build`（tslib 的 include/lib），所以第一次跑
 > `doom-rebuild` 前至少要成功跑過一次 `make cellphone`。

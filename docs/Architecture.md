@@ -176,8 +176,10 @@ DRM/SDL/fbdev 等後端）。
 `doomgeneric/doomgeneric/` 是 [doomgeneric](https://github.com/ozkl/doomgeneric)
 的移植，多了一個 `doomgeneric_drm.c` 後端（本專案自己寫的）：
 
-- 用原生 DRM/KMS（不是 fbdev）操作 `/dev/dri/cardN`，雙緩衝 dumb buffer + page
-  flip（vblank 同步、不撕裂、零拷貝）
+- 用原生 DRM/KMS（不是 fbdev）操作 `/dev/dri/cardN` 的 dumb buffer。buffer 數量在編譯時決定：
+  `doomdrm-single` 是單 buffer，為預設，cellphone 用的就是它；`doomdrm` 用 `-DDOOM_DOUBLE_BUFFER`
+  編成雙 buffer，在 vblank 換頁、不撕裂
+- 執行時占用內部 SRAM：SRAM1 放 `I_VideoBuffer`，SRAM3 放繪圖迴圈。位址見 `Board.md`
 - 用 tslib 讀觸控，面板左側 200px 是遊戲畫面、右側 40px 是保留給按鈕的 strip
   （目前只有「點擊 = 離開」）
 - 由 cellphone App 用 `vfork` 啟動（見上面 `0006` patch），啟動時會拿到 DRM

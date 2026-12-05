@@ -57,14 +57,22 @@
 | 從 SDRAM 抓指令 | 約 2.44 cycles/byte（沒有 I-cache） |
 | 一次 stack spill | 約 48 cycles，相當於 20 bytes 指令 |
 | DOOM 繪圖迴圈搬到內部 SRAM，加上區域變數化 | timedemo 5.64 → 9.35 fps |
+| DOOM 的 `I_VideoBuffer` 搬到內部 SRAM | timedemo 9.41 → 10.48 fps |
 
 cellphone 換主題、桌面滑動與 heap 的現況、量法和分析見 `Performance.md`，各版本的歷史紀錄在 `perf-log` 分支。
 
 - 動畫中的畫面截圖會有橫線，LCD 上沒有：讀一張約 3.5 s，期間 buffer 已翻頁很多次，讀到的是
   還沒畫完的後台 buffer。先暫停 CPU 再讀就不會有。
 - 不要用 `-Os`：它讓 DOOM 的旋轉迴圈多了 3 個 spill，慢了 18%。
-- 內部 SRAM `0x20020000` 起放 DOOM 的繪圖迴圈；CCM（`0x10000000`）不能執行程式碼。
-- 比較 fps 要固定 gametic 範圍，不要固定秒數，否則快的版本會播到不同的畫面。
+- 內部 SRAM：Linux 不管理它，user program 直接用固定位址。DOOM 執行時占用兩塊，其他程式要用內部 SRAM 必須避開；
+  cellphone 開 DOOM 時 lvglsim 還在背景：
+  - SRAM1 `0x20000000`–`0x2000F9FF`（64,000 B）：`I_VideoBuffer`，DOOM 畫的 320×200 8-bit 畫面
+    （doomgeneric `0007`）。編譯時加 `-DDOOM_VBUF_SDRAM` 可改回 SDRAM。
+  - SRAM3 `0x20020000`–`0x2002FFFF`（64 KB）：DOOM 繪圖迴圈的程式碼副本（doomgeneric `0004`）。程式碼約 0.5 KB，
+    但啟動檢查會寫到整塊的最後一個 word。執行時加 `-nosram` 可關閉。
+  - 目前沒人用：SRAM1 剩下的部分和 SRAM2（`0x2000FA00`–`0x2001FFFF`）。
+  - CCM（`0x10000000`）不能執行程式碼，LTDC 和 DMA 也讀不到。
+- DOOM 的 fps 有兩種，量法和差異見下方「DOOM 的 fps 量法」。
 
 計時與診斷程式放在 `profiling` 分支的 `cellphone/profiling/`，用法：
 
@@ -77,3 +85,53 @@ make cellphone-rebuild rootfs-ext2
 cellphone/profiling/profiling.sh remove
 git checkout <工作分支>
 ```
+
+## DOOM 的 fps 量法
+
+DOOM 有兩種 fps 數字，意義不同。**比較改動前後用 timedemo**；UART 的每幀統計用來看時間花在哪，
+以及實際遊玩的更新率。
+
+### timedemo（A/B 標準）
+
+`tools/scenario_doom.py timedemo [--doom NAME] [--tics 70:245]`：
+
+- 每次從剛開機開始，在 shell 執行 `doomdrm-single -nogui -timedemo demo1`。
+- timedemo 重播錄好的 demo1，**每個 gametic 一定畫一幀**，不會補跑 tic。
+- DOOM 每 35 個 tic 在 stderr 印一行 `td <gametic> <realtics>`，realtics 是實際經過的時間，單位 1/35 秒。
+- 只計算 tic 70→245：fps = 175 × 35 / realtics。前 70 個 tic 是開場便宜的幀，略過不算。
+- 每個版本畫的都是同一批 175 幀，重複量的差距在 0.02 fps 內。
+- 要固定 gametic 範圍，不要固定秒數，否則快的版本會播到不同的畫面。
+
+### UART 每幀統計
+
+`doomgeneric_drm.c` 的主迴圈每 30 次 `doomgeneric_Tick()` 在 stdout 印一行：
+
+```
+DOOM[single] /frame: game=… rot=… pal=… vsync=… total=… us  fps=…  tics=…/frame  cpu=… us (…%)  csw=…/…
+```
+
+- fps = 30 / 這 30 次 `doomgeneric_Tick()` 的總時間。
+- 時間拆成這幾項：
+  - `rot`：`I_FinishUpdate` 的旋轉複製
+  - `pal`：調色盤和 CLUT
+  - `vsync`：等換頁，單 buffer 版約 0
+  - `game`：其餘時間，包含遊戲邏輯和 3D 繪圖
+- 從 cellphone 開 DOOM 時，DOOM 的 stdout 繼承自 lvglsim。lvglsim 要用 `>/dev/console` 啟動，
+  UART 上才看得到這行。
+
+### 兩者為什麼不同
+
+2026-12-05 用同一個 `doomdrm-single`（doomgeneric `0008`）實測：
+
+| | UART：標題畫面 | UART：遊戲中 | timedemo |
+|---|---|---|---|
+| fps | 22.2 | 7.9–9.3 | 10.5 |
+| 每幀跑幾個 tic | 1.5–1.7 | 2.6–4.3 | 固定 1 |
+| 每幀時間 | game 27 + rot 18 ms | game 89–106 + rot 18 ms | 約 95 ms |
+
+1. **每幀的工作量不同（主因）。** 正常遊玩時，遊戲邏輯固定每秒跑 35 tic。畫得慢，下一幀就要先補跑好幾個 tic。
+   這是正回饋：畫得越慢，每幀補的 tic 越多，那一幀就更慢。timedemo 固定一幀一個 tic。
+2. **畫面不同。** UART 是整段跑下來，每 30 幀取平均，會包含標題畫面、換場和換調色盤。
+3. **buffer 數。** 雙 buffer 的 `doomdrm` 每幀還要等 vblank 8–16 ms，UART fps 約 7.5–8.5。
+
+所以 UART 的 fps 要搭配 `tics=` 一起看，不適合用來判斷一個優化有沒有效。
