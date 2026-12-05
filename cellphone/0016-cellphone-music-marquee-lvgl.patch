@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Sat, 5 Dec 2026 20:18:08 +0800
+Subject: [PATCH] fix(cellphone): scroll the Music titles only while the list
+ is on top
+
+- also stop them on the hidden event: under Now Playing the list stays
+  in place and its scrolling redrew the screen nonstop
+- board: Now Playing updates once a second instead of ~4 fps
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ demos/cellphone/lv_demo_cellphone_music.c | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/demos/cellphone/lv_demo_cellphone_music.c b/demos/cellphone/lv_demo_cellphone_music.c
+index 3b0be6cd5881945d15f4771cfa2ab973f7dd301d..f0bc35414416035c9790513d37a38ffdbd12b513 100644
+--- a/demos/cellphone/lv_demo_cellphone_music.c
++++ b/demos/cellphone/lv_demo_cellphone_music.c
+@@ -33,12 +33,13 @@ static lv_obj_t * s_play_btn;
+ /*********************
+  *  STATIC PROTOTYPES
+  *********************/
+-/* Scroll the long titles only while the app is open. */
++/* Scroll the long titles only while the list is on top. Under Now Playing
++ * the list stays in place, so scrolling there redraws the screen nonstop. */
+ static void marquee_cb(lv_event_t * e)
+ {
+     lv_obj_t * list = lv_event_get_user_data(e);
+-    bool closed = lv_event_get_code(e) == (lv_event_code_t)cellphone_screen_event_closed();
+-    lv_label_long_mode_t mode = closed ? LV_LABEL_LONG_MODE_CLIP : LV_LABEL_LONG_MODE_SCROLL_CIRCULAR;
++    bool shown = lv_event_get_code(e) == (lv_event_code_t)cellphone_screen_event_shown();
++    lv_label_long_mode_t mode = shown ? LV_LABEL_LONG_MODE_SCROLL_CIRCULAR : LV_LABEL_LONG_MODE_CLIP;
+ 
+     uint32_t count = lv_obj_get_child_count(list);
+     for(uint32_t i = 0; i < count; i++) {
+@@ -87,6 +88,7 @@ lv_obj_t * cellphone_music_create(lv_obj_t * parent)
+ 
+     lv_obj_t * screen = lv_obj_get_parent(parent);
+     lv_obj_add_event_cb(screen, marquee_cb, (lv_event_code_t)cellphone_screen_event_shown(), list);
++    lv_obj_add_event_cb(screen, marquee_cb, (lv_event_code_t)cellphone_screen_event_hidden(), list);
+     lv_obj_add_event_cb(screen, marquee_cb, (lv_event_code_t)cellphone_screen_event_closed(), list);
+ 
+     return parent;
