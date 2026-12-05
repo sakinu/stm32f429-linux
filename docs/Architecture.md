@@ -41,7 +41,7 @@ stm32f429-linux/
 │
 ├── cellphone/                 # LVGL「手機模擬器」App（見下方「顯示與圖形架構」）
 │   ├── cellphone-build.sh
-│   ├── 0001~0016-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
+│   ├── 0001~0017-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
 │   ├── lv_port_linux/         # 每次 full build 都會重新 clone 出來的上游樹（固定 commit，.gitignore）
 │   └── tslib/                 # 觸控輸入函式庫（從上游 clone 固定 commit，建置後快取，.gitignore）
 │
@@ -137,8 +137,8 @@ STM32F427xx 也有）這兩顆圖形相關硬體週邊（詳見 `datasheet/DS_st
 ## cellphone App 架構
 
 `cellphone/` 本身**不是**這個 repo 直接維護原始碼，而是每次「完整建置」時去
-clone 作者自己 fork 的 `lv_port_linux`（`cellphone` 分支）、再用 `git am` 依序疊上 17 個
-patch（lvgl 14 個、port 3 個，各是一個 commit）：
+clone 作者自己 fork 的 `lv_port_linux`（`cellphone` 分支）、再用 `git am` 依序疊上 18 個
+patch（lvgl 15 個、port 3 個，各是一個 commit）：
 
 | Patch | 內容 |
 |---|---|
@@ -157,6 +157,7 @@ patch（lvgl 14 個、port 3 個，各是一個 commit）：
 | `0014` (lvgl) | Camera 拿掉傾斜的道路與反光：SW 繪圖不支援 skew，它們的 transform layer 從未畫出，draw task 每次開啟漏約 530 B |
 | `0015` (lvgl) | Camera 的道路與反光改用矩形加三角形畫出傾斜形狀，不用 transform layer |
 | `0016` (lvgl) | Music 清單的標題只在清單位於最上層時跑馬燈；被 Now Playing 蓋住時停止，不再一直重畫 |
+| `0017` (lvgl) | 每個 vec 字型的 glyph 快取開到能裝下 UI 在該字級用到的所有字（四種文字大小取最大再加 10%），合計約 34 KB |
 
 計時／診斷用的程式不在這個系列裡，放在主 repo 的 `profiling` 分支
 （`cellphone/profiling/`，用 `profiling.sh apply|remove` 套用或移除）。
