@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Wed, 9 Dec 2026 05:07:18 +0800
+Subject: [PATCH] perf(config): shrink LV_MEM_SIZE from 768 KB to 384 KB
+
+- the full-screen bitmaps moved to the demo's own 384 KB buffers
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ lv_conf.defaults | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/lv_conf.defaults b/lv_conf.defaults
+index eb0a45748f83325f86125ff927bcfe59df91f4e9..6107034cdbae5f495f1146b9bc6f98a86d4b1711 100644
+--- a/lv_conf.defaults
++++ b/lv_conf.defaults
+@@ -115,4 +115,4 @@ LV_USE_STDLIB_SPRINTF LV_STDLIB_CLIB
+ 
+ LV_USE_ANIM_TIME 0
+ 
+-LV_MEM_SIZE (768 * 1024U)
++LV_MEM_SIZE (384 * 1024U)

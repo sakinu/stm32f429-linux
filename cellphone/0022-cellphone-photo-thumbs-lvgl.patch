@@ -1,0 +1,103 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Wed, 9 Dec 2026 05:07:18 +0800
+Subject: [PATCH] perf(cellphone): decode the Photos thumbnails only while
+ Photos is shown
+
+- freed when Photos is hidden: 66 KB less on home and in other apps
+- reopening Photos takes about 0.5 s longer
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ demos/cellphone/lv_demo_cellphone_photo.c | 53 +++++++++++++++++++++--
+ 1 file changed, 49 insertions(+), 4 deletions(-)
+
+diff --git a/demos/cellphone/lv_demo_cellphone_photo.c b/demos/cellphone/lv_demo_cellphone_photo.c
+index 9c29dd74699942352b397979a1e49759d58b1006..22ac1457accb6c7a4dfd27d0780a7b46963deeec 100644
+--- a/demos/cellphone/lv_demo_cellphone_photo.c
++++ b/demos/cellphone/lv_demo_cellphone_photo.c
+@@ -94,6 +94,8 @@ static lv_obj_t * create_photo_card(lv_obj_t * parent, const cellphone_photo_ass
+                                     lv_coord_t radius, lv_coord_t label_h,
+                                     lv_event_cb_t click_cb, void * user_data);
+ static const void * photo_thumb_src(uint32_t i);
++static void grid_visibility_cb(lv_event_t * e);
++static void grid_delete_cb(lv_event_t * e);
+ static bool photo_decode_file_to_buf(const char * path, uint8_t * buf, uint32_t w, uint32_t h);
+ static void caption_size_cb(lv_event_t * e);
+ static void caption_style_cb(lv_event_t * e);
+@@ -135,9 +137,11 @@ static uint32_t s_last_activity;
+ static bool s_refr_done;       /* set by LV_EVENT_REFR_READY: a full refresh+flush happened */
+ static bool s_refr_cb_added;
+ 
+-/* Persistent thumbnail cache (decoded once, reused by grid + viewer placeholders). */
++/* Decoded thumbnails of the grid: decoded when Photos is shown, freed when it
++ * is hidden (6 x 11 KB; re-decoding costs ~0.5 s per open). */
+ static uint8_t * s_thumb_buf[PHOTO_COUNT];
+ static lv_image_dsc_t s_thumb_dsc[PHOTO_COUNT];
++static lv_obj_t * s_grid_img[PHOTO_COUNT];
+ 
+ /**********************
+  *   GLOBAL FUNCTIONS
+@@ -196,11 +200,18 @@ lv_obj_t * cellphone_photo_create(lv_obj_t * parent)
+         lv_obj_set_grid_cell(thumb,
+                              LV_GRID_ALIGN_STRETCH, col, 1,
+                              LV_GRID_ALIGN_STRETCH, row, 1);
+-        create_photo_card(thumb, &s_photo_assets[i], photo_thumb_src(i),
+-                          true, true, THUMB_RADIUS, THUMB_LABEL_H,
+-                          thumb_click_cb, (void *)(uintptr_t)i);
++        s_grid_img[i] = create_photo_card(thumb, &s_photo_assets[i], photo_thumb_src(i),
++                                          true, true, THUMB_RADIUS, THUMB_LABEL_H,
++                                          thumb_click_cb, (void *)(uintptr_t)i);
+     }
+ 
++    lv_obj_t * screen = lv_obj_get_parent(parent);
++    if(screen) {
++        lv_obj_add_event_cb(screen, grid_visibility_cb, (lv_event_code_t)cellphone_screen_event_shown(), NULL);
++        lv_obj_add_event_cb(screen, grid_visibility_cb, (lv_event_code_t)cellphone_screen_event_hidden(), NULL);
++    }
++    lv_obj_add_event_cb(grid, grid_delete_cb, LV_EVENT_DELETE, NULL);
++
+     return parent;
+ }
+ 
+@@ -572,6 +583,40 @@ static const void * photo_thumb_src(uint32_t i)
+     return (const void *)&s_thumb_dsc[i];
+ }
+ 
++static void thumb_free(uint32_t i)
++{
++    if(s_thumb_buf[i] == NULL) return;
++    lv_image_cache_drop(&s_thumb_dsc[i]);
++    lv_free(s_thumb_buf[i]);
++    s_thumb_buf[i] = NULL;
++}
++
++/* Shown: decode the thumbnails again. Hidden (an app or the viewer on top, or
++ * home): free them; keeping 66 KB only to open Photos faster is not worth it. */
++static void grid_visibility_cb(lv_event_t * e)
++{
++    bool shown = lv_event_get_code(e) == (lv_event_code_t)cellphone_screen_event_shown();
++    for(uint32_t i = 0; i < PHOTO_COUNT; i++) {
++        if(s_grid_img[i] == NULL) continue;
++        if(shown) {
++            if(s_thumb_buf[i] == NULL) lv_image_set_src(s_grid_img[i], photo_thumb_src(i));
++        }
++        else if(s_thumb_buf[i]) {
++            lv_image_set_src(s_grid_img[i], NULL);
++            thumb_free(i);
++        }
++    }
++}
++
++static void grid_delete_cb(lv_event_t * e)
++{
++    LV_UNUSED(e);
++    for(uint32_t i = 0; i < PHOTO_COUNT; i++) {
++        s_grid_img[i] = NULL;
++        thumb_free(i);
++    }
++}
++
+ /* Point each tile at decoded RAM (if resident), a thumb (placeholder), or NULL
+  * (outside the +-1 window). All candidates are stable pointers, so s_bound[]
+  * pointer-identity is enough to skip redundant re-binds. */

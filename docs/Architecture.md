@@ -41,7 +41,7 @@ stm32f429-linux/
 │
 ├── cellphone/                 # LVGL「手機模擬器」App（見下方「顯示與圖形架構」）
 │   ├── cellphone-build.sh
-│   ├── 0001~0020-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
+│   ├── 0001~0023-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
 │   ├── lv_port_linux/         # 每次 full build 都會重新 clone 出來的上游樹（固定 commit，.gitignore）
 │   └── tslib/                 # 觸控輸入函式庫（從上游 clone 固定 commit，建置後快取，.gitignore）
 │
@@ -137,8 +137,8 @@ STM32F427xx 也有）這兩顆圖形相關硬體週邊（詳見 `datasheet/DS_st
 ## cellphone App 架構
 
 `cellphone/` 本身**不是**這個 repo 直接維護原始碼，而是每次「完整建置」時去
-clone 作者自己 fork 的 `lv_port_linux`（`cellphone` 分支）、再用 `git am` 依序疊上 21 個
-patch（lvgl 17 個、port 4 個，各是一個 commit）：
+clone 作者自己 fork 的 `lv_port_linux`（`cellphone` 分支）、再用 `git am` 依序疊上 24 個
+patch（lvgl 19 個、port 5 個，各是一個 commit）：
 
 | Patch | 內容 |
 |---|---|
@@ -161,6 +161,9 @@ patch（lvgl 17 個、port 4 個，各是一個 commit）：
 | `0018` (lvgl) | label 繪製時，一行超過裁切範圍右緣就停止，右側看不到的字不再查字形資料 |
 | `0019` (lvgl) | multi-rect 重畫：起點物件相同的髒區合成一次走訪，draw task 只在各髒區內執行 |
 | `0020` (port) | 預設開啟 `0019` 的 multi-rect 重畫，環境變數 `LV_MR=0` 可關閉 |
+| `0021` (lvgl) | 三個 128 KB 大緩衝區（一次 mmap 384 KB，不在 LVGL heap）：桌面放目前頁與左右頁的快照、相片檢視放目前與左右張的解碼結果（各取 `% 3`）；進 DOOM 前 munmap，交出連續的 256 KB + 128 KB |
+| `0022` (lvgl) | Photos 縮圖只在 Photos 顯示時解碼，隱藏時釋放 |
+| `0023` (port) | `LV_MEM_SIZE` 768KB→384KB（大緩衝區已移出 heap） |
 
 計時／診斷用的程式不在這個系列裡，放在主 repo 的 `profiling` 分支
 （`cellphone/profiling/`，用 `profiling.sh apply|remove` 套用或移除）。

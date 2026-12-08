@@ -1,0 +1,490 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Wed, 9 Dec 2026 05:07:18 +0800
+Subject: [PATCH] perf(cellphone): keep the full-screen bitmaps in three 128 KB
+ buffers
+
+- home snapshots (active page +-1) and viewer photos share them, page/photo % 3
+- one 384 KB mapping out of the LVGL heap, unmapped while DOOM runs
+- kept screens need a 384 KB heap now, not 512 KB
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ demos/cellphone/lv_demo_cellphone.c        |   4 +
+ demos/cellphone/lv_demo_cellphone_bigbuf.c | 105 +++++++++++++++++++++
+ demos/cellphone/lv_demo_cellphone_bigbuf.h |  55 +++++++++++
+ demos/cellphone/lv_demo_cellphone_common.h |   6 +-
+ demos/cellphone/lv_demo_cellphone_home.c   | 102 +++++++++++++++-----
+ demos/cellphone/lv_demo_cellphone_photo.c  |  18 ++--
+ 6 files changed, 254 insertions(+), 36 deletions(-)
+ create mode 100644 demos/cellphone/lv_demo_cellphone_bigbuf.c
+ create mode 100644 demos/cellphone/lv_demo_cellphone_bigbuf.h
+
+diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
+index baa078fc8c25f3e880308ad6ecdf76279011b201..59a27b202e16ddc2a4a469f9f382895ba807bfc8 100644
+--- a/demos/cellphone/lv_demo_cellphone.c
++++ b/demos/cellphone/lv_demo_cellphone.c
+@@ -19,6 +19,7 @@
+ #include <unistd.h>      /* vfork / execl / _exit for the DOOM app */
+ #include <sys/wait.h>    /* waitpid */
+ #include "lv_demo_cellphone_anim.h"
++#include "lv_demo_cellphone_bigbuf.h"
+ #include "lv_demo_cellphone_home.h"
+ #include "lv_demo_cellphone_statusbar.h"
+ #include "lv_demo_cellphone_navbar.h"
+@@ -401,6 +402,7 @@ static void doom_launch_cb(lv_timer_t * t)
+ 
+     lv_linux_drm_drop_master(disp);          /* let DOOM become DRM master */
+     lv_linux_drm_release_buffers(disp);      /* free 2x256KB of SDRAM for DOOM */
++    bool lent = cellphone_bigbuf_lend();     /* and the 256 KB + 128 KB of the big buffers */
+     pid_t pid = vfork();
+     if(pid == 0) {
+         /* -nogui: I_Error must not try a zenity popup -- system() crashes on
+@@ -414,6 +416,7 @@ static void doom_launch_cb(lv_timer_t * t)
+     }
+     lv_linux_drm_set_master(disp);           /* take the panel back */
+     lv_linux_drm_rebuild_buffers(disp);      /* re-create the display buffers */
++    if(lent) cellphone_bigbuf_reclaim();
+     /* DOOM ran with LVGL blocked in waitpid, but inactivity is measured in real
+      * time -- without this the idle timer would see the whole DOOM session as
+      * "idle" and auto-lock the instant we return. Reset the activity clock. */
+@@ -702,6 +705,7 @@ void lv_demo_cellphone_with_args(const lv_demo_args_t * args)
+ 
+     s_demo_args = *args;
+     s_demo_args_valid = true;
++    cellphone_bigbuf_init();
+ 
+     if(s_root && lv_obj_is_valid(s_root)) {
+ #if defined(LV_DEMO_CELLPHONE_SKIN) && LV_DEMO_CELLPHONE_SKIN && LV_USE_SDL
+diff --git a/demos/cellphone/lv_demo_cellphone_bigbuf.c b/demos/cellphone/lv_demo_cellphone_bigbuf.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..ba4cf79f8904f40573afb3f489ecb162ba7741b8
+--- /dev/null
++++ b/demos/cellphone/lv_demo_cellphone_bigbuf.c
+@@ -0,0 +1,105 @@
++/**
++ * @file lv_demo_cellphone_bigbuf.c
++ *
++ * The home page snapshots (117 KB each) and the decoded photos (124 KB each)
++ * never exist at the same time, so they share three 128 KB buffers instead of
++ * taking (and fragmenting) the LVGL heap.
++ *
++ * The buffers are one 384 KB anonymous mapping. On no-MMU Linux it comes from
++ * one 512 KB page block whose unused last 128 KB the kernel gives back, so
++ * unmapping it before DOOM starts returns a contiguous 256 KB + 128 KB pair.
++ * If that mapping fails (fragmented memory after DOOM), each buffer is mapped
++ * on its own.
++ */
++
++#include "lv_demo_cellphone_bigbuf.h"
++
++#if LV_USE_DEMO_CELLPHONE
++
++#include <sys/mman.h>
++
++/**********************
++ *  STATIC VARIABLES
++ **********************/
++static uint8_t * s_map[CELLPHONE_BIGBUF_COUNT];      /* mappings: [0] alone, or one per buffer */
++static size_t s_map_size[CELLPHONE_BIGBUF_COUNT];
++static uint8_t * s_buf[CELLPHONE_BIGBUF_COUNT];
++static const void * s_owner[CELLPHONE_BIGBUF_COUNT];
++
++/**********************
++ *  STATIC FUNCTIONS
++ **********************/
++
++static uint8_t * map(size_t size)
++{
++    void * p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++    return p == MAP_FAILED ? NULL : p;
++}
++
++static void map_all(void)
++{
++    const size_t all = CELLPHONE_BIGBUF_COUNT * CELLPHONE_BIGBUF_SIZE;
++    s_map[0] = map(all);
++    if(s_map[0]) {
++        s_map_size[0] = all;
++        for(uint32_t i = 0; i < CELLPHONE_BIGBUF_COUNT; i++) s_buf[i] = s_map[0] + i * CELLPHONE_BIGBUF_SIZE;
++        return;
++    }
++    LV_LOG_WARN("no contiguous %u KB: mapping the buffers one by one", (unsigned)(all / 1024));
++    for(uint32_t i = 0; i < CELLPHONE_BIGBUF_COUNT; i++) {
++        s_map[i] = s_buf[i] = map(CELLPHONE_BIGBUF_SIZE);
++        s_map_size[i] = s_map[i] ? CELLPHONE_BIGBUF_SIZE : 0;
++        if(!s_buf[i]) LV_LOG_WARN("no memory for big buffer %u", (unsigned)i);
++    }
++}
++
++/**********************
++ *   GLOBAL FUNCTIONS
++ **********************/
++
++void cellphone_bigbuf_init(void)
++{
++    for(uint32_t i = 0; i < CELLPHONE_BIGBUF_COUNT; i++) if(s_map[i]) return;
++    map_all();
++}
++
++uint8_t * cellphone_bigbuf_acquire(uint32_t slot, const void * owner)
++{
++    if(slot >= CELLPHONE_BIGBUF_COUNT || !s_buf[slot]) return NULL;
++    if(s_owner[slot] && s_owner[slot] != owner) return NULL;
++    s_owner[slot] = owner;
++    return s_buf[slot];
++}
++
++void cellphone_bigbuf_release(uint32_t slot, const void * owner)
++{
++    if(slot < CELLPHONE_BIGBUF_COUNT && s_owner[slot] == owner) s_owner[slot] = NULL;
++}
++
++bool cellphone_bigbuf_busy(uint32_t slot, const void * owner)
++{
++    return slot < CELLPHONE_BIGBUF_COUNT && s_buf[slot] && s_owner[slot] && s_owner[slot] != owner;
++}
++
++bool cellphone_bigbuf_lend(void)
++{
++    for(uint32_t i = 0; i < CELLPHONE_BIGBUF_COUNT; i++) {
++        if(s_owner[i]) {
++            LV_LOG_WARN("big buffer %u still in use: not lent", (unsigned)i);
++            return false;
++        }
++    }
++    for(uint32_t i = 0; i < CELLPHONE_BIGBUF_COUNT; i++) {
++        if(s_map[i]) munmap(s_map[i], s_map_size[i]);
++        s_map[i] = s_buf[i] = NULL;
++        s_map_size[i] = 0;
++    }
++    return true;
++}
++
++void cellphone_bigbuf_reclaim(void)
++{
++    cellphone_bigbuf_init();
++}
++
++#endif /*LV_USE_DEMO_CELLPHONE*/
+diff --git a/demos/cellphone/lv_demo_cellphone_bigbuf.h b/demos/cellphone/lv_demo_cellphone_bigbuf.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..968d6e48bf861f1687f6319b0c1fa35fb0ad6fb8
+--- /dev/null
++++ b/demos/cellphone/lv_demo_cellphone_bigbuf.h
+@@ -0,0 +1,55 @@
++/**
++ * @file lv_demo_cellphone_bigbuf.h
++ *
++ * Three 128 KB buffers for the full-screen bitmaps, outside the LVGL heap.
++ */
++
++#ifndef LV_DEMO_CELLPHONE_BIGBUF_H
++#define LV_DEMO_CELLPHONE_BIGBUF_H
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#include "lv_demo_cellphone_common.h"
++
++#if LV_USE_DEMO_CELLPHONE
++
++#define CELLPHONE_BIGBUF_COUNT 3
++#define CELLPHONE_BIGBUF_SIZE  (128 * 1024)
++
++/* One screen at a time uses them: home keeps the snapshots of the active page
++ * and its neighbours (page % 3), the photo viewer the decoded photos of the
++ * shown one and its neighbours (photo % 3). */
++
++/** Map the buffers. Called once at start, while memory is still unfragmented. */
++void cellphone_bigbuf_init(void);
++
++/**
++ * Take a buffer for `owner`. Taking it again with the same owner returns it again.
++ * @return the buffer, or NULL if another owner holds it or it is not mapped
++ */
++uint8_t * cellphone_bigbuf_acquire(uint32_t slot, const void * owner);
++
++/** Give a buffer back. Does nothing if `owner` does not hold it. */
++void cellphone_bigbuf_release(uint32_t slot, const void * owner);
++
++/** True while another owner holds the buffer (it will be free again soon). */
++bool cellphone_bigbuf_busy(uint32_t slot, const void * owner);
++
++/**
++ * Unmap the buffers so a child process (DOOM) can use the memory.
++ * @return false if a buffer is still held: nothing is unmapped then
++ */
++bool cellphone_bigbuf_lend(void);
++
++/** Map the buffers again after cellphone_bigbuf_lend(). */
++void cellphone_bigbuf_reclaim(void);
++
++#endif /*LV_USE_DEMO_CELLPHONE*/
++
++#ifdef __cplusplus
++} /*extern "C"*/
++#endif
++
++#endif /*LV_DEMO_CELLPHONE_BIGBUF_H*/
+diff --git a/demos/cellphone/lv_demo_cellphone_common.h b/demos/cellphone/lv_demo_cellphone_common.h
+index 6f9a3cad42cd617aa9953a98cb77811d2b124734..116f0bc23791526ee5b9e11ff2903dd97efabfa8 100644
+--- a/demos/cellphone/lv_demo_cellphone_common.h
++++ b/demos/cellphone/lv_demo_cellphone_common.h
+@@ -259,10 +259,12 @@ void cellphone_date_now(char * buf, uint32_t buf_len);
+ 
+ /**
+  * Keep a closed app's screen instead of deleting it, so opening the app again
+- * only shows it. Costs about 4-18 KB of LVGL heap per app on a 32-bit target.
++ * only shows it. Costs about 4-18 KB of LVGL heap per app on a 32-bit target,
++ * about 175 KB for all of them. The full-screen bitmaps are not in the heap
++ * (see lv_demo_cellphone_bigbuf.h).
+  */
+ #ifndef CELLPHONE_KEEP_SCREENS
+-#define CELLPHONE_KEEP_SCREENS (LV_MEM_SIZE >= 512 * 1024)
++#define CELLPHONE_KEEP_SCREENS (LV_MEM_SIZE >= 384 * 1024)
+ #endif
+ 
+ typedef lv_obj_t * (*cellphone_screen_create_fn)(lv_obj_t * parent);
+diff --git a/demos/cellphone/lv_demo_cellphone_home.c b/demos/cellphone/lv_demo_cellphone_home.c
+index 1b4e43100db5417e422c3fc24bd504bbe0971d9e..247fe593821635d70d74ca4127a8c5aec980f8ed 100644
+--- a/demos/cellphone/lv_demo_cellphone_home.c
++++ b/demos/cellphone/lv_demo_cellphone_home.c
+@@ -8,7 +8,9 @@
+ #include "lv_demo_cellphone_home.h"
+ #include "lv_demo_cellphone_style.h"
+ #include "lv_demo_cellphone_anim.h"
++#include "lv_demo_cellphone_bigbuf.h"
+ #include "../../src/core/lv_obj_draw_private.h"  /* lv_obj_get_ext_draw_size */
++#include "../../src/misc/cache/lv_cache.h"   /* lv_image_cache_drop */
+ 
+ #if LV_USE_DEMO_CELLPHONE
+ 
+@@ -40,7 +42,9 @@ static void icon_plate_draw_cb(lv_event_t * e);
+ static void home_cache_free(void);
+ static void home_delete_cb(lv_event_t * e);
+ static void home_cache_schedule(void);
+-static void home_cache_build(void);
++static bool home_cache_build(void);
++static void home_cache_drop(uint32_t page);
++static bool home_cache_window_ok(int32_t active);
+ static void home_page_show_cache(uint32_t page, bool show_cache);
+ static int32_t home_active_page(void);
+ static void home_reveal_timer_cb(lv_timer_t * t);
+@@ -71,10 +75,13 @@ static lv_obj_t * s_tileview;
+  * native pressed background. To keep the settle cheap, only the *active* page
+  * is ever swapped between live icons and its bitmap; off-screen pages stay on
+  * their bitmap. The cache lives only while home is visible (built on "shown",
+- * freed on "hidden") so it never competes with the photo decode buffers. */
++ * freed on "hidden"). The bitmaps are in the big buffers (page % 3), which the
++ * photo viewer uses while home is hidden; only the active page and its
++ * neighbours have one, the other pages render live during a swipe. */
+ static lv_obj_t *     s_tiles[HOME_MAX_PAGES];
+ static lv_obj_t *     s_cache_img[HOME_MAX_PAGES];
+-static lv_draw_buf_t * s_cache_buf[HOME_MAX_PAGES];
++static lv_draw_buf_t  s_cache_dsc[HOME_MAX_PAGES];   /* points into a big buffer */
++static lv_draw_buf_t * s_cache_buf[HOME_MAX_PAGES];  /* &s_cache_dsc[p] while page p has a bitmap */
+ static lv_timer_t *   s_cache_build_timer;
+ static int32_t        s_live_page = -1;   /* page currently showing live icons; -1 = all cached */
+ 
+@@ -604,21 +611,55 @@ static int32_t home_active_page(void)
+     return lv_obj_get_x(tile) / tv_w;
+ }
+ 
+-/* Snapshot every page's icon grid into an opaque RGB565 bitmap and park an
+- * (initially hidden, non-clickable) image over each tile. The wallpaper is
+- * baked into the tile background, so the snapshot is fully opaque: during a
+- * swipe DMA2D copies it (memory-to-memory + PFC) instead of blending ARGB8888,
+- * which halves SDRAM traffic, skips the background cache-clean, and halves the
+- * cache memory. On OOM a page is skipped and falls back to live rendering. */
+-static void home_cache_build(void)
++static bool home_page_in_window(uint32_t p, int32_t active)
+ {
++    return (int32_t)p >= active - 1 && (int32_t)p <= active + 1;
++}
++
++/* Every page in the window (active page +-1) has a bitmap, no page outside it. */
++static bool home_cache_window_ok(int32_t active)
++{
++    for(uint32_t p = 0; p < s_page_count && p < HOME_MAX_PAGES; p++) {
++        if((s_cache_buf[p] != NULL) != home_page_in_window(p, active)) return false;
++    }
++    return true;
++}
++
++/* Snapshot the icon grid of the active page and its neighbours into opaque
++ * RGB565 bitmaps and park an (initially hidden, non-clickable) image over each
++ * tile. The wallpaper is baked into the tile background, so the snapshot is
++ * fully opaque: during a swipe DMA2D copies it (memory-to-memory + PFC) instead
++ * of blending ARGB8888, which halves SDRAM traffic, skips the background
++ * cache-clean, and halves the cache memory. Pages that left the window give
++ * their buffer back first (page p and p +- 3 share one). Without a buffer a page
++ * falls back to live rendering.
++ * @return true if a buffer is still held by the photo viewer (its delete runs
++ *         after the pop animation): build again later */
++static bool home_cache_build(void)
++{
++    int32_t active = home_active_page();
++    bool busy = false;
++
++    for(uint32_t p = 0; p < HOME_MAX_PAGES; p++) {
++        if(s_cache_buf[p] && !home_page_in_window(p, active)) home_cache_drop(p);
++    }
+     for(uint32_t p = 0; p < s_page_count && p < HOME_MAX_PAGES; p++) {
+-        if(s_cache_buf[p]) continue;                 /* already cached */
++        if(s_cache_buf[p] || !home_page_in_window(p, active)) continue;
+         lv_obj_t * tile = s_tiles[p];
+         if(!tile || !lv_obj_is_valid(tile)) continue;
+ 
+-        lv_draw_buf_t * buf = lv_snapshot_take(tile, LV_COLOR_FORMAT_RGB565);
+-        if(!buf) continue;
++        uint32_t slot = p % CELLPHONE_BIGBUF_COUNT;
++        uint8_t * mem = cellphone_bigbuf_acquire(slot, &s_cache_dsc[p]);
++        if(!mem) {
++            busy |= cellphone_bigbuf_busy(slot, &s_cache_dsc[p]);
++            continue;
++        }
++        lv_draw_buf_t * buf = &s_cache_dsc[p];
++        lv_draw_buf_init(buf, 1, 1, LV_COLOR_FORMAT_RGB565, 0, mem, CELLPHONE_BIGBUF_SIZE);
++        if(lv_snapshot_take_to_draw_buf(tile, LV_COLOR_FORMAT_RGB565, buf) != LV_RESULT_OK) {
++            cellphone_bigbuf_release(slot, buf);
++            continue;
++        }
+         s_cache_buf[p] = buf;
+ 
+         lv_obj_t * img = lv_image_create(tile);
+@@ -632,12 +673,28 @@ static void home_cache_build(void)
+         lv_obj_add_flag(img, LV_OBJ_FLAG_HIDDEN);
+         s_cache_img[p] = img;
+     }
++    return busy;
++}
++
++/* Remove one page's bitmap: live icons back, image deleted, buffer given back. */
++static void home_cache_drop(uint32_t p)
++{
++    home_page_show_cache(p, false);   /* bring icons back before deleting */
++    if(s_cache_img[p] && lv_obj_is_valid(s_cache_img[p])) {
++        lv_obj_delete(s_cache_img[p]);
++    }
++    s_cache_img[p] = NULL;
++    if(s_cache_buf[p]) {
++        lv_image_cache_drop(s_cache_buf[p]);
++        cellphone_bigbuf_release(p % CELLPHONE_BIGBUF_COUNT, s_cache_buf[p]);
++        s_cache_buf[p] = NULL;
++    }
+ }
+ 
+ static void home_cache_build_timer_cb(lv_timer_t * t)
+ {
+     s_cache_build_timer = NULL;
+-    home_cache_build();
++    bool busy = home_cache_build();
+     /* Put every off-screen page on its bitmap so a swipe never has to render
+      * them live; keep the active page live so it stays tappable with its native
+      * pressed background. (Skip while editing -- icons must stay live then.) */
+@@ -649,6 +706,7 @@ static void home_cache_build_timer_cb(lv_timer_t * t)
+         s_live_page = active;
+     }
+     lv_timer_delete(t);
++    if(busy) home_cache_schedule();
+ }
+ 
+ static void home_cache_schedule(void)
+@@ -671,17 +729,7 @@ static void home_cache_free(void)
+         s_reveal_timer = NULL;
+     }
+ 
+-    for(uint32_t p = 0; p < HOME_MAX_PAGES; p++) {
+-        home_page_show_cache(p, false);   /* bring icons back before deleting */
+-        if(s_cache_img[p] && lv_obj_is_valid(s_cache_img[p])) {
+-            lv_obj_delete(s_cache_img[p]);
+-        }
+-        s_cache_img[p] = NULL;
+-        if(s_cache_buf[p]) {
+-            lv_draw_buf_destroy(s_cache_buf[p]);
+-            s_cache_buf[p] = NULL;
+-        }
+-    }
++    for(uint32_t p = 0; p < HOME_MAX_PAGES; p++) home_cache_drop(p);
+     s_live_page = -1;
+ }
+ 
+@@ -749,6 +797,8 @@ static void home_reveal_timer_cb(lv_timer_t * t)
+     s_live_page = pg;
+     lv_timer_delete(t);
+     s_reveal_timer = NULL;
++    /* Landed on another page: move the bitmaps to its neighbours. */
++    if(!home_cache_window_ok(pg)) home_cache_schedule();
+ }
+ 
+ /* Driven by LV_EVENT_SCROLL, which fires on every motion frame of both the drag
+@@ -785,7 +835,7 @@ static void home_visibility_cb(lv_event_t * e)
+     if(code == (lv_event_code_t)cellphone_screen_event_shown()) {
+         /* Defer the (heavy) snapshot a couple of frames so it lands while the
+          * screen is idle rather than blocking the return-to-home transition. */
+-        if(!s_cache_buf[0]) home_cache_schedule();
++        if(!home_cache_window_ok(home_active_page())) home_cache_schedule();
+     }
+ }
+ 
+diff --git a/demos/cellphone/lv_demo_cellphone_photo.c b/demos/cellphone/lv_demo_cellphone_photo.c
+index 368d3d6363746e025fc7d291a82e878241bbd9bd..9c29dd74699942352b397979a1e49759d58b1006 100644
+--- a/demos/cellphone/lv_demo_cellphone_photo.c
++++ b/demos/cellphone/lv_demo_cellphone_photo.c
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include "lv_demo_cellphone_photo.h"
++#include "lv_demo_cellphone_bigbuf.h"
+ #include "lv_demo_cellphone_anim.h"
+ #include "lv_demo_cellphone_style.h"
+ #include "../../src/misc/cache/lv_cache.h"   /* lv_image_cache_drop */
+@@ -120,8 +121,8 @@ static lv_obj_t * s_viewer_images[PHOTO_COUNT];
+ static lv_timer_t * s_viewer_load_timer;
+ static bool s_fullscreen;
+ 
+-/* decode-to-RAM ring: slot = photo_index % RAM_SLOTS */
+-#define RAM_SLOTS 3
++/* decode-to-RAM ring in the big buffers: slot = photo_index % RAM_SLOTS */
++#define RAM_SLOTS CELLPHONE_BIGBUF_COUNT
+ /* Quiet window after the last scroll/animation before a (blocking) decode may
+  * start, so the just-settled frame is rendered first. */
+ #define DECODE_QUIET_MS 90
+@@ -462,8 +463,8 @@ static void viewer_cancel_load_timer(void)
+     }
+ }
+ 
+-/* Allocate the 3 RGB565 ring buffers once per viewer open. On failure
+- * s_ram_ok stays false and the viewer falls back to streaming from file. */
++/* Take the 3 big buffers for the RGB565 ring once per viewer open. If one is
++ * missing s_ram_ok stays false and the viewer falls back to streaming from file. */
+ static void photo_ram_alloc(void)
+ {
+     s_ram_ok = false;
+@@ -474,11 +475,12 @@ static void photo_ram_alloc(void)
+     const uint32_t stride = w * 2;            /* RGB565 */
+     const uint32_t sz = stride * h;
+ 
++    LV_ASSERT(sz <= CELLPHONE_BIGBUF_SIZE);
+     for(int k = 0; k < RAM_SLOTS; k++) {
+-        s_ram_buf[k] = lv_malloc(sz);
++        s_ram_buf[k] = cellphone_bigbuf_acquire((uint32_t)k, s_ram_buf);
+         s_ram_holds[k] = -1;
+-        if(s_ram_buf[k] == NULL) {            /* out of memory: roll back, use file fallback */
+-            for(int j = 0; j < k; j++) { lv_free(s_ram_buf[j]); s_ram_buf[j] = NULL; }
++        if(s_ram_buf[k] == NULL) {            /* not available: roll back, use file fallback */
++            for(int j = 0; j < k; j++) { cellphone_bigbuf_release((uint32_t)j, s_ram_buf); s_ram_buf[j] = NULL; }
+             return;
+         }
+         lv_memzero(&s_ram_dsc[k], sizeof(lv_image_dsc_t));
+@@ -498,7 +500,7 @@ static void photo_ram_free(void)
+     for(int k = 0; k < RAM_SLOTS; k++) {
+         if(s_ram_buf[k]) {
+             lv_image_cache_drop(&s_ram_dsc[k]);
+-            lv_free(s_ram_buf[k]);
++            cellphone_bigbuf_release((uint32_t)k, s_ram_buf);
+             s_ram_buf[k] = NULL;
+         }
+         s_ram_holds[k] = -1;
