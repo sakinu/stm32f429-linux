@@ -97,13 +97,81 @@ DMA1 的 peripheral port 不經過 bus matrix，直接接到 APB1 bridge。所�
 ### 不會衝突的
 
 - **CCM**：只有 CPU D-bus 能存取，適合放 CPU 專用、頻繁讀寫的資料（例如 stack、查表）。
-  缺點：不能執行程式碼，DMA、LTDC、DMA2D 也讀不到。
+  缺點：不能執行程式碼，DMA、LTDC、DMA2D 也讀不到。**目前時脈是關的**，用法見下一節。
+
+## CCM 的用法規劃
+
+CCM 是 `0x1000_0000` 起的 64 KB，以下是規劃，除了「現況」都還沒實作。
+
+### 現況：時脈被 Linux 關掉了
+
+- 2026-12-09 在板上讀 `RCC_AHB1ENR`（`0x4002_3830`）得到 `0x008007ff`，bit 20 `CCMDATARAMEN` 是 0。
+- reset 時這個 bit 預設是 1。Linux 的 `clk-stm32f4.c` 把它註冊成 gate `ccmdatam`，flags 是 0，
+  device tree 裡也沒有人用它，所以開機時 `clk_disable_unused` 把它關了。
+- 時脈關著時讀寫 CCM 的結果沒有實測過，在打開之前不要碰。
+- Linux 不管理 CCM：device tree 的 memory 只有 `0x9000_0000` 那 8 MB。沒有 MPU，
+  user program 用固定位址存取，和 SRAM1–3 一樣，要自己協調誰用哪一段（`Board.md`「內部 SRAM」）。
+
+打開時脈的做法：
+
+| 做法 | 要改的地方 | 評估 |
+|---|---|---|
+| device tree 加 `mmio-sram` 節點 `sram@10000000`，`clocks = <&rcc 0 STM32F4_AHB1_CLOCK(CCMDATARAM)>`，並開 `CONFIG_SRAM` | kernel（要燒錄） | **建議**：`drivers/misc/sram.c` 會 enable 它的 clock，gate 有了使用者就不會被關；DT 上也記下了這塊記憶體 |
+| `ccmdatam` gate 加 `CLK_IGNORE_UNUSED` | kernel patch | 改動最小，但這塊記憶體在 DT 裡仍然沒有記錄 |
+| bootargs 加 `clk_ignore_unused` | DT | 所有沒用到的 gate 都不關，不建議 |
+| user program 自己設 `RCC_AHB1ENR` bit 20 | 不動 kernel | 只適合實驗：和 kernel 對 RCC 的 read-modify-write 會互相蓋掉 |
+
+### 為什麼值得用
+
+- **0 wait state**，不在 bus matrix 上，LTDC、DMA2D、SDIO 都搶不到它。
+- **CCM 不是 SDRAM**，沒有 bank 和 row 的問題。lvglsim 的程式碼和資料若在同一個 SDRAM bank，每次讀資料都會關掉
+  下一個取指令要用的 row（perf-log `551a036`）。patch 0025 把 LVGL heap 移到 bank 2，
+  但 data/bss 和 stack 還是由 loader 決定位置，常常跟 `.text` 在同一個 bank。2026-12-09 一次 swdpush 開機後的 maps：
+  `.text` 在 `0x9030_0000`，data 在 `0x902e_8000`，stack 在 `0x902f_0000`，三者都在 bank 1。
+- **走 D-bus，不和取指令排隊**：`0x1000_0000` 在 code region 內，CPU 讀寫 CCM 走 D-bus。
+  程式碼在 SDRAM 時取指令走 S-bus，兩者可以同時進行。資料放 SRAM1–3 或 SDRAM 都要和取指令共用 S-bus。
+  所以 CCM 是唯一一塊能讓資料存取和取指令平行的記憶體。
+
+### 適合放什麼（依預期效益排序）
+
+1. **lvglsim 主執行緒的 stack**：`GNU_STACK` 是 32 KB，目前在 SDRAM。這塊板子一次 spill 約 48 cycles（`Board.md`），
+   stack 移到 CCM 後，spill、區域變數和 call frame 都不必再碰 SDRAM。
+   做法：在 CCM 上用 `pthread_attr_setstack` 開一個執行緒跑主迴圈，或在 `main` 開頭切換 `sp`。
+   先量實際用了多深再決定大小。
+2. **LVGL 的全域狀態 `lv_global_t`**（608 B）：幾乎每個 LVGL 函式都會讀它。
+   LVGL 的 `LV_GLOBAL_CUSTOM` 可以讓 port 自己給位址。
+3. **DOOM 繪圖迴圈要查的表**：例如 `colormaps`（34 × 256 = 8.5 KB），每畫一個 pixel 查一次。
+   繪圖迴圈本身在 SRAM3（S-bus），查表改走 D-bus 後兩者可以平行。DOOM 的 stack 也可以考慮放 CCM。
+4. **其他程式的小型熱資料**：查表、ring buffer 的索引、計數器。
+
+### 不能放什麼
+
+- **程式碼**：I-bus 沒有接到 CCM，doomgeneric `0004` 那種複製到 SRAM3 執行的做法不能用在 CCM。
+- **任何要給 DMA、LTDC、DMA2D 讀寫的 buffer**：framebuffer、DRM dumb buffer、DMA2D 的來源和目的地都不行。
+  LVGL 的 draw buffer 和 heap 裡的圖片會交給 DMA2D，所以也不能放。
+- **用 `O_DIRECT` 讀寫 SD 卡的 buffer**：一般的 `read()`/`write()` 經 page cache，由 CPU 複製，可以放在 CCM；
+  `O_DIRECT` 會讓 SDIO 的 DMA 直接存取這塊 buffer，就不行。
+- CCM 不支援 bit-band（bit-band 只涵蓋 SRAM 和周邊）。
+
+### 分區建議
+
+cellphone 開 DOOM 時，lvglsim 還在背景（`Board.md`），它的 stack 和全域狀態仍然有效。所以兩者的區段不能重疊：
+
+| 範圍 | 給誰 |
+|---|---|
+| `0x1000_0000`–`0x1000_7FFF`（32 KB） | lvglsim stack（量過實際深度後可縮小） |
+| `0x1000_8000`–`0x1000_83FF`（1 KB） | lvglsim `lv_global_t` |
+| `0x1000_8400`–`0x1000_BFFF`（15 KB） | 保留 |
+| `0x1000_C000`–`0x1000_FFFF`（16 KB） | DOOM：`colormaps` 和其他熱資料 |
+
+實作順序：先在 kernel 打開時脈（要同意燒錄）；再用 `tools/bankbench` 那類小程式量 CCM 和 SDRAM 的讀寫延遲；
+最後才搬 lvglsim 的 stack，並用效能測試比較前後。
 
 ## 放置資料的原則
 
 | 用途 | 建議位置 | 理由 |
 |---|---|---|
-| CPU 專用的熱資料 | CCM | 永遠不被搶 |
+| CPU 專用的熱資料、stack | CCM（要先打開時脈） | 永遠不被搶，也不和取指令排隊 |
 | CPU 熱迴圈的程式碼 | SRAM3 或 SRAM1 | 避開 FMC；但仍經 S-bus |
 | CPU 寫、DMA/DMA2D 讀的 buffer | 和 CPU 其他熱資料不同塊的 SRAM | 不同 slave 才能平行 |
 | LTDC framebuffer | SDRAM（放不進 SRAM） | 注意行寬 64 byte 對齊；其他 SDRAM 流量越少越好 |
