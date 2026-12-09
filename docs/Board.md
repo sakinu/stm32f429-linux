@@ -72,6 +72,7 @@ cellphone 換主題、桌面滑動與 heap 的現況、量法和分析見 `Perfo
     但啟動檢查會寫到整塊的最後一個 word。執行時加 `-nosram` 可關閉。
   - 目前沒人用：SRAM1 剩下的部分和 SRAM2（`0x2000FA00`–`0x2001FFFF`）。
   - CCM（`0x10000000`）不能執行程式碼，LTDC 和 DMA 也讀不到。
+  - 各塊記憶體分屬哪個匯流排 slave、哪些存取會互相搶，見 `Hardware.md`。
 - DOOM 的 fps 有兩種，量法和差異見下方「DOOM 的 fps 量法」。
 
 計時與診斷程式放在 `profiling` 分支的 `cellphone/profiling/`，用法：
