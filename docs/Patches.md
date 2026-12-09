@@ -45,7 +45,14 @@ Subject: [PATCH 19/20] Add time no set wallclock
 新增 kernel patch 的做法：解開 `dl/linux/linux-7.0.tar.xz`，依序套上 `patches/linux/`，`git init` 後提交成基準，
 改完 `git commit -s`，再 `git format-patch --start-number N`。新 patch 也要複製到
 `buildroot-2026.02/board/stmicroelectronics/stm32f429-disco/patches/linux/`，並在 `output/build/linux-7.0/` 套上
-（`make build` 不會重新套用 patch）。燒錄前用同一份基準樹和 build tree 逐檔比對，確認沒有只存在 build tree 的改動。
+（`make build` 不會重新套用 patch）。
+
+燒錄前跑 `tools/linux-check.sh`（約 6 分鐘；`--board` 另外讀回板上的 flash 比對；`tools/` 不進 main，腳本在 perf-log）。它只用 git 追蹤的
+tarball、`patches/linux/`、`linux.config`，在 `tmp/linux-check/` 重新編譯 kernel，再和 buildroot 的 build 比對原始碼、
+`.config`、dtb、System.map 與 xipImage（沿用原本 build 的使用者、主機、`#N` 與日期，沒改過時逐 byte 相同）。
+看 `tmp/linux-check/report/summary.txt`：`source.diff` 或 `untracked.txt` 不是空的，就是 build tree 有沒進 patch 的改動；
+`config.diff` 不是空的，就是 `.config` 沒存回 `linux.config`。exit 0 表示全部一致。
+舊的 `generate_patch.sh` 會對 build tree 跑 `distclean`，不要拿來檢查。
 
 ### 2. `patches/buildroot/`（11 個）— format-patch，但分批編號
 

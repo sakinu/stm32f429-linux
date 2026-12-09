@@ -191,6 +191,7 @@ make push FILES="cellphone/build/bin/lvglsim"
 | 拿到新的 `cellphone/000N-*.patch`（pull、切換分支） | `make cellphone FORCE=1 && make rootfs-ext2`（會丟棄 `lv_port_linux/` 的本機改動） |
 | `doomgeneric/doomgeneric/*.c`（例如 `i_video.c`） | `make doom-rebuild && make rootfs-ext2` |
 | 只想重新打包 SD 卡 image（binary 沒變） | `make rootfs-ext2` |
+| 燒錄 kernel 前確認沒有未追蹤的改動 | `tools/linux-check.sh`（`--board` 連板上 flash 一起比），看 `tmp/linux-check/report/summary.txt` |
 | 燒錄內部 flash | `make flash` |
 | 重新打包並燒錄 SD 卡 | `make sdcard SDCARD_DEV=/dev/sdX1` |
 | 不拔卡更換 SD 卡上的檔案 | `make push FILES="cellphone/build/bin/lvglsim"`（見 `RemoteUpdate.md`） |
