@@ -27,7 +27,7 @@
 | 系統 MemFree：開機 / 桌面 / DOOM 執行中 / DOOM 結束後 | 4,356 / 1,800 / 452–556 / 1,460–1,564 kB，差異是 page cache（`Cached` 2,108–2,208 kB）。DOOM 執行中最大連續空閒 256 KB | `b641b05` |
 | 換文字大小（從按下算，含下拉選單收起） | 切回 Normal 0.94–1.00、Small 1.00–1.05、Large 0.96–1.02、X-Large 1.01–1.06 s（基準 1.30–1.34 / 1.38–1.41 / 1.33–1.36 / 1.36 s）。結果裡的 `CLOCK` 是狀態列時鐘的翻頁，不算 | `b641b05` |
 | `lvglsim` text 大小 | 706,490 B；bss 5.2 KB | `b641b05` |
-| DOOM timedemo（tic 70→245） | 11.34 fps（`colormaps` 放 CCM 前 10.47 fps） | `b641b05` |
+| DOOM timedemo（tic 70→245） | 12.35 fps（stack 也放 CCM 前 11.34，`colormaps` 放 CCM 前 10.47 fps） | doomgeneric `0010` |
 | 主機：每次換主題（x86，不含繪圖，只適合前後對照） | 約 1.38 ms，357 次 alloc/realloc | `01071e4` |
 
 ### App 開啟時間
@@ -151,7 +151,7 @@ LVGL heap 只放物件、樣式、字型快取與繪圖暫存。heap 本身由 `
 - **Photos 縮圖（`0022`）：** 只在 Photos 顯示時解碼，隱藏時釋放（6 × 11 KB）。代價是每次開啟多約 0.5 s。
 
 - **CCM（`0026`、`0027`）：** 主迴圈 stack 在 `0x1000_0000` 起的 32 KB，`lv_global_t` 在 `0x1000_8000`；
-  DOOM 的 `colormaps` 在 `0x1000_C000`（doomgeneric `0009`）。分區見 `Hardware.md`。
+  DOOM 的 stack 在 `0x1000_C000`–`0x1000_DDFF`、`colormaps` 在 `0x1000_DE00`（doomgeneric `0009`、`0010`）。分區見 `Hardware.md`。
 
 heap 由 768 KB 改為 384 KB（`0023`），lvglsim 的總記憶體不變。`CELLPHONE_KEEP_SCREENS` 的門檻也從
 512 KB 降到 384 KB。各情境的 heap（`tools/theme_bench/f_mempool.py`）：

@@ -59,6 +59,7 @@
 | DOOM 繪圖迴圈搬到內部 SRAM，加上區域變數化 | timedemo 5.64 → 9.35 fps |
 | DOOM 的 `I_VideoBuffer` 搬到內部 SRAM | timedemo 9.41 → 10.48 fps |
 | DOOM 的 `colormaps` 搬到 CCM（doomgeneric `0009`） | timedemo 10.47 → 11.34 fps |
+| DOOM 的 stack 搬到 CCM（doomgeneric `0010`） | timedemo 11.34 → 12.35 fps |
 | cellphone 主迴圈 stack 搬到 CCM（`0026`） | 換主題 0.80 → 0.61 s、App 第一次開啟合計 −23% |
 
 cellphone 換主題、桌面滑動與 heap 的現況、量法和分析見 `Performance.md`，各版本的歷史紀錄在 `perf-log` 分支。
