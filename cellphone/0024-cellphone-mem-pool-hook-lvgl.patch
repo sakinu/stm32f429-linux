@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Wed, 9 Dec 2026 22:14:56 +0800
+Subject: [PATCH] feat(config): let the build set LV_MEM_POOL_INCLUDE/ALLOC
+
+- the template undefined both whenever LV_MEM_ADR was 0, so a -D could not set them
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ lv_conf_template.h | 7 ++-----
+ 1 file changed, 2 insertions(+), 5 deletions(-)
+
+diff --git a/lv_conf_template.h b/lv_conf_template.h
+index dca9af600b05049840c7cb062b52d6d9b8039b73..0a6e9e3574beb64d1d8e76ad8aeb8a17401ed6ff 100644
+--- a/lv_conf_template.h
++++ b/lv_conf_template.h
+@@ -76,11 +76,8 @@
+ 
+     /** Set an address for the memory pool instead of allocating it as a normal array. Can be in external SRAM too. */
+     #define LV_MEM_ADR 0     /**< 0: unused*/
+-    /* Instead of an address give a memory allocator that will be called to get a memory pool for LVGL. E.g. my_malloc */
+-    #if LV_MEM_ADR == 0
+-        #undef LV_MEM_POOL_INCLUDE
+-        #undef LV_MEM_POOL_ALLOC
+-    #endif
++    /* Instead of an address give a memory allocator that will be called to get a memory pool for LVGL. E.g. my_malloc.
++     * Not set here, so the build can define LV_MEM_POOL_INCLUDE and LV_MEM_POOL_ALLOC. */
+ #endif  /*LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN*/
+ 
+ /*====================

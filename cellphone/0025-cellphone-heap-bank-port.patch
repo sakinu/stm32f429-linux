@@ -1,0 +1,114 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Wed, 9 Dec 2026 22:14:56 +0800
+Subject: [PATCH] perf(port): map the LVGL heap in SDRAM bank 2, away from the
+ code
+
+- a heap in the code's bank closes the row the next fetch needs: ~10% slower UI
+- mmap again while the mapping lands in the code's bank; .bss -384 KB
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ CMakeLists.txt          |  4 +++
+ src/lib/mem_pool_bank.c | 55 +++++++++++++++++++++++++++++++++++++++++
+ src/lib/mem_pool_bank.h | 14 +++++++++++
+ 3 files changed, 73 insertions(+)
+ create mode 100644 src/lib/mem_pool_bank.c
+ create mode 100644 src/lib/mem_pool_bank.h
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 80d8dfdc4132b7abba629d7120f41d6a6a340f6a..e0ac703b3730c1dffc5cff812b52ebb66302af93 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -408,6 +408,10 @@ set(LV_LINUX_INC src/lib)
+ 
+ target_include_directories(lvgl PUBLIC ${PKG_CONFIG_INC} ${CMAKE_SOURCE_DIR})
+ 
++# LVGL's heap from mmap in an SDRAM bank away from the code (src/lib/mem_pool_bank.c)
++target_compile_definitions(lvgl PRIVATE
++    LV_MEM_POOL_INCLUDE="src/lib/mem_pool_bank.h" LV_MEM_POOL_ALLOC=mem_pool_bank_alloc)
++
+ # Library type is determined by BUILD_SHARED_LIBS (shared if ON, static if OFF)
+ add_library(lvgl_linux ${LV_LINUX_SRC} ${LV_LINUX_BACKEND_SRC})
+ target_include_directories(lvgl_linux PUBLIC ${PKG_CONFIG_INC})
+diff --git a/src/lib/mem_pool_bank.c b/src/lib/mem_pool_bank.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..6e2a00cbf4461c07b6a18166597af43e0b06bba0
+--- /dev/null
++++ b/src/lib/mem_pool_bank.c
+@@ -0,0 +1,55 @@
++/**
++ * @file mem_pool_bank.c
++ *
++ * LVGL's heap from mmap, in SDRAM bank 2 or at least not in the code's bank.
++ *
++ * The board's SDRAM (0x90000000, 8 MB) has four 2 MB banks, bank = addr[22:21],
++ * and keeps one 512 B row open in each. When the heap shares a bank with the
++ * code, every heap access closes the row the next instruction fetch needs
++ * (~13 cycles each time): a static pool in .bss made the UI about 10% slower.
++ * nommu mmap can't be given an address, so map, look at the bank, and map
++ * again while holding the misses.
++ */
++
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <sys/mman.h>
++#include "mem_pool_bank.h"
++
++#define WANT_BANK 2
++#define TRIES     6
++#define BANK(a)   (((uintptr_t)(a) >> 21) & 3)
++
++void * mem_pool_bank_alloc(size_t size)
++{
++    uintptr_t pc;
++    __asm__("mov %0, pc" : "=r"(pc));      /* an FDPIC function pointer is a descriptor */
++    unsigned code = BANK(pc);
++
++    void * map[TRIES];
++    int n = 0, best = -1, best_score = -1;
++    while(n < TRIES) {
++        void * p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++        if(p == MAP_FAILED) break;
++        map[n] = p;
++        unsigned b = BANK(p);
++        int score = b != BANK((uint8_t *)p + size - 1) || b == code ? 0 : b == WANT_BANK ? 2 : 1;
++        if(score > best_score) {
++            best = n;
++            best_score = score;
++        }
++        n++;
++        if(score == 2) break;
++    }
++    for(int i = 0; i < n; i++) if(i != best) munmap(map[i], size);
++
++    if(best < 0) {
++        fprintf(stderr, "lvgl heap: mmap of %zu bytes failed\n", size);
++        exit(1);
++    }
++    if(best_score < 2)
++        fprintf(stderr, "lvgl heap at %p, bank %u (code in bank %u)\n", map[best],
++                (unsigned)BANK(map[best]), code);
++    return map[best];
++}
+diff --git a/src/lib/mem_pool_bank.h b/src/lib/mem_pool_bank.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..3813ce51fb910e4740e83adda759a3a3e2ee7c2b
+--- /dev/null
++++ b/src/lib/mem_pool_bank.h
+@@ -0,0 +1,14 @@
++/**
++ * @file mem_pool_bank.h
++ *
++ * LV_MEM_POOL_ALLOC: LVGL's heap in an SDRAM bank away from the code.
++ */
++
++#ifndef MEM_POOL_BANK_H
++#define MEM_POOL_BANK_H
++
++#include <stddef.h>
++
++void * mem_pool_bank_alloc(size_t size);
++
++#endif /*MEM_POOL_BANK_H*/
