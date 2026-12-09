@@ -41,7 +41,7 @@ stm32f429-linux/
 │
 ├── cellphone/                 # LVGL「手機模擬器」App（見下方「顯示與圖形架構」）
 │   ├── cellphone-build.sh
-│   ├── 0001~0025-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
+│   ├── 0001~0027-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
 │   ├── lv_port_linux/         # 每次 full build 都會重新 clone 出來的上游樹（固定 commit，.gitignore）
 │   └── tslib/                 # 觸控輸入函式庫（從上游 clone 固定 commit，建置後快取，.gitignore）
 │
@@ -137,8 +137,8 @@ STM32F427xx 也有）這兩顆圖形相關硬體週邊（詳見 `datasheet/DS_st
 ## cellphone App 架構
 
 `cellphone/` 本身**不是**這個 repo 直接維護原始碼，而是每次「完整建置」時去
-clone 作者自己 fork 的 `lv_port_linux`（`cellphone` 分支）、再用 `git am` 依序疊上 26 個
-patch（lvgl 20 個、port 6 個，各是一個 commit）：
+clone 作者自己 fork 的 `lv_port_linux`（`cellphone` 分支）、再用 `git am` 依序疊上 28 個
+patch（lvgl 20 個、port 8 個，各是一個 commit）：
 
 | Patch | 內容 |
 |---|---|
@@ -166,6 +166,8 @@ patch（lvgl 20 個、port 6 個，各是一個 commit）：
 | `0023` (port) | `LV_MEM_SIZE` 768KB→384KB（大緩衝區已移出 heap） |
 | `0024` (lvgl) | `lv_conf` 樣板不再無條件 `#undef` `LV_MEM_POOL_INCLUDE`/`LV_MEM_POOL_ALLOC`，build 可以用 `-D` 指定 |
 | `0025` (port) | LVGL heap 改用 mmap 配置，放在 SDRAM bank 2（至少不和程式碼同 bank）；`.bss` 少 384 KB（`src/lib/mem_pool_bank.c`） |
+| `0026` (port) | 主迴圈的 stack 移到 CCM（`0x1000_0000` 起 32 KB），不再和取指令搶 SDRAM 與 S-bus；未用的部分填 `0x5a5a5a5a`，`tools/ccm/stack.py` 讀深度（`src/lib/ccm.h`） |
+| `0027` (port) | `lv_global_t` 放 CCM（`0x1000_8000`，`LV_GLOBAL_CUSTOM`），取用不必經 GOT |
 
 計時／診斷用的程式不在這個系列裡，放在主 repo 的 `profiling` 分支
 （`cellphone/profiling/`，用 `profiling.sh apply|remove` 套用或移除）。

@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Thu, 10 Dec 2026 02:07:12 +0800
+Subject: [PATCH] perf(config): put lv_global_t in the CCM
+
+- LV_GLOBAL_CUSTOM is the constant 0x10008000: no GOT load, data on the D-bus
+- main() clears it, lv_init() reads inited first
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ lv_conf.defaults | 4 ++++
+ src/lib/ccm.h    | 6 ++++++
+ src/main.c       | 6 ++++++
+ 3 files changed, 16 insertions(+)
+
+diff --git a/lv_conf.defaults b/lv_conf.defaults
+index 6107034cdbae5f495f1146b9bc6f98a86d4b1711..2db5fae4c5894454d4ed352a758945acb5d69a44 100644
+--- a/lv_conf.defaults
++++ b/lv_conf.defaults
+@@ -116,3 +116,7 @@ LV_USE_STDLIB_SPRINTF LV_STDLIB_CLIB
+ LV_USE_ANIM_TIME 0
+ 
+ LV_MEM_SIZE (384 * 1024U)
++
++# lv_global_t in the CCM (src/lib/ccm.h)
++LV_ENABLE_GLOBAL_CUSTOM 1
++LV_GLOBAL_CUSTOM_INCLUDE "src/lib/ccm.h"
+diff --git a/src/lib/ccm.h b/src/lib/ccm.h
+index 52e1b97226cb62b15f194069737086e2e6fd291d..4de895901e086c535dc6d5efdc6bb5141ca49933 100644
+--- a/src/lib/ccm.h
++++ b/src/lib/ccm.h
+@@ -11,5 +11,11 @@
+ #define CCM_STACK_LO    0x10000000u     /* main thread stack, grows down */
+ #define CCM_STACK_TOP   0x10008000u
+ #define CCM_STACK_FILL  0x5a5a5a5au     /* unused stack words, read by tools/ccm/stack.py */
++#define CCM_LV_GLOBAL   0x10008000u     /* lv_global_t, LV_GLOBAL_CUSTOM below */
++#define CCM_LV_GLOBAL_SIZE 0x400u
++
++/* lv_conf.h: LV_ENABLE_GLOBAL_CUSTOM includes this file from lv_global.h. A
++ * constant address instead of &lv_global: no GOT load, and the data on the D-bus. */
++#define LV_GLOBAL_CUSTOM() ((lv_global_t *)CCM_LV_GLOBAL)
+ 
+ #endif /*CCM_H*/
+diff --git a/src/main.c b/src/main.c
+index 2a316fc3cceb2d629e6bc3fe201ab6e771f5ddde..ffeac03e54b70cc3d17c164e8ef76e35eb44b0e5 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -25,6 +25,7 @@
+ #include <stdint.h>
+ 
+ #include "lvgl/lvgl.h"
++#include "lvgl/src/lvgl_private.h"
+ #include "lvgl/demos/lv_demos.h"
+ 
+ #include "src/lib/driver_backends.h"
+@@ -32,6 +33,9 @@
+ #include "src/lib/simulator_settings.h"
+ #include "src/lib/ccm.h"
+ 
++/* lv_global_t must fit its CCM slot (src/lib/ccm.h); C99 has no _Static_assert */
++typedef char ccm_lv_global_fits[sizeof(lv_global_t) <= CCM_LV_GLOBAL_SIZE ? 1 : -1];
++
+ /* Internal functions */
+ static void configure_simulator(int argc, char ** argv);
+ static void print_lvgl_version(void);
+@@ -216,6 +220,8 @@ int lvglsim_main(int argc, char ** argv)
+  */
+ int main(int argc, char ** argv)
+ {
++    /*lv_init() reads lv_global_t->inited before it clears it*/
++    memset((void *)CCM_LV_GLOBAL, 0, CCM_LV_GLOBAL_SIZE);
+     for(volatile uint32_t * p = (uint32_t *)CCM_STACK_LO; p < (uint32_t *)CCM_STACK_TOP; p++)
+         *p = CCM_STACK_FILL;
+ 

@@ -101,7 +101,8 @@ DMA1 的 peripheral port 不經過 bus matrix，直接接到 APB1 bridge。所�
 
 ## CCM 的用法規劃
 
-CCM 是 `0x1000_0000` 起的 64 KB，以下是規劃，除了「現況」都還沒實作。
+CCM 是 `0x1000_0000` 起的 64 KB。「適合放什麼」的前三項已實作（cellphone `0026`、`0027`，doomgeneric `0009`），
+量到的效果寫在各項；第 4 項還沒做。
 
 ### 時脈：Linux 開機時會關掉它，kernel `0023` 讓它保持開著
 
@@ -134,14 +135,22 @@ CCM 是 `0x1000_0000` 起的 64 KB，以下是規劃，除了「現況」都還�
 
 ### 適合放什麼（依預期效益排序）
 
-1. **lvglsim 主執行緒的 stack**：`GNU_STACK` 是 32 KB，目前在 SDRAM。這塊板子一次 spill 約 48 cycles（`Board.md`），
+1. **lvglsim 主執行緒的 stack**（**已實作，`0026`**）：原本 32 KB 的 stack 在 SDRAM。這塊板子一次 spill 約 48 cycles（`Board.md`），
    stack 移到 CCM 後，spill、區域變數和 call frame 都不必再碰 SDRAM。
-   做法：在 CCM 上用 `pthread_attr_setstack` 開一個執行緒跑主迴圈，或在 `main` 開頭切換 `sp`。
-   先量實際用了多深再決定大小。
-2. **LVGL 的全域狀態 `lv_global_t`**（608 B）：幾乎每個 LVGL 函式都會讀它。
-   LVGL 的 `LV_GLOBAL_CUSTOM` 可以讓 port 自己給位址。
-3. **DOOM 繪圖迴圈要查的表**：例如 `colormaps`（34 × 256 = 8.5 KB），每畫一個 pixel 查一次。
-   繪圖迴圈本身在 SRAM3（S-bus），查表改走 D-bus 後兩者可以平行。DOOM 的 stack 也可以考慮放 CCM。
+   做法：`main()` 把 `0x1000_0000`–`0x1000_7FFF` 填滿 `0x5a5a5a5a`，切換 `sp` 後呼叫原本的 main。
+   FDPIC 下要經函式描述子呼叫：經過 PLT 的呼叫會把 r9 換成 libc 的 GOT，編譯器不保證 asm 前 r9 是自己的。
+   跑完 `+all` 與換文字大小後最深用到約 10.2 KB（`tools/ccm/stack.py`）。
+   效果（與基準交替量）：換主題 0.80 → 0.61 s，8 個 App 第一次開啟合計 8.96 → 6.85–6.90 s，
+   桌面滑動幀間隔中位數 77 → 46 ms，換文字大小 Normal 1.30 → 0.98 s。
+2. **LVGL 的全域狀態 `lv_global_t`**（608 B，**已實作，`0027`**）：幾乎每個 LVGL 函式都會讀它。
+   `LV_GLOBAL_CUSTOM` 定成常數 `0x1000_8000`，取用時不再經 GOT 多讀一次，text 少約 2.5 KB。
+   CCM 在 reset 後保留舊內容，`lv_init()` 又會先讀 `inited`，所以 `main()` 先把這 1 KB 清成 0。
+   效果（與只有第 1 項交替量）：換主題 0.61 → 0.58–0.59 s，第一次開啟合計 6.94 → 6.82–6.84 s，
+   換文字大小 Normal 0.98–1.01 → 0.94–0.98 s；滑動不變。
+3. **DOOM 繪圖迴圈要查的表**（**已實作，doomgeneric `0009`**）：`colormaps`（34 × 256 = 8.5 KB），每畫一個 pixel 查一次。
+   繪圖迴圈本身在 SRAM3（S-bus），查表改走 D-bus 後兩者可以平行。`R_InitColormaps` 把 lump 讀進 `0x1000_C000`。
+   效果：timedemo 10.47 → 11.34 fps（+8.3%，交替量各 3 次，每次都相同）。
+   DOOM 的 stack 沒有搬：分給 DOOM 的 16 KB 只剩約 7.5 KB。
 4. **其他程式的小型熱資料**：查表、ring buffer 的索引、計數器。
 
 ### 不能放什麼
@@ -164,8 +173,8 @@ cellphone 開 DOOM 時，lvglsim 還在背景（`Board.md`），它的 stack 和
 | `0x1000_8400`–`0x1000_BFFF`（15 KB） | 保留 |
 | `0x1000_C000`–`0x1000_FFFF`（16 KB） | DOOM：`colormaps` 和其他熱資料 |
 
-實作順序：kernel `0023` 打開時脈之後，先用 `tools/bankbench` 那類小程式量 CCM 和 SDRAM 的讀寫延遲；
-最後才搬 lvglsim 的 stack，並用效能測試比較前後。
+CCM 在 NRST reset 後保留原本的內容，所以用到的程式要自己初始化，`tools/ccm/stack.py` 也只在新版 lvglsim 跑過之後才有意義。
+從 lvglsim 開 DOOM、再回到 lvglsim 的流程在 `+all` 量過，兩邊的區段沒有互相干擾。
 
 ## 放置資料的原則
 

@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Thu, 10 Dec 2026 02:05:32 +0800
+Subject: [PATCH] perf(main): run the main loop on a stack in the CCM
+
+- the CCM is on the D-bus: stack traffic no longer queues with the
+  instruction fetches on the S-bus and the SDRAM
+- 32 KB at 0x10000000, filled with 0x5a5a5a5a to measure the depth
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ src/lib/ccm.h | 15 +++++++++++++++
+ src/main.c    | 41 ++++++++++++++++++++++++++++++++++++++---
+ 2 files changed, 53 insertions(+), 3 deletions(-)
+ create mode 100644 src/lib/ccm.h
+
+diff --git a/src/lib/ccm.h b/src/lib/ccm.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..52e1b97226cb62b15f194069737086e2e6fd291d
+--- /dev/null
++++ b/src/lib/ccm.h
+@@ -0,0 +1,15 @@
++/**
++ * @file ccm.h
++ * lvglsim's part of the STM32F429 CCM (64 KB at 0x10000000, CPU D-bus only).
++ * Layout in docs/Hardware.md; DOOM uses 0x1000C000 and up. Kernel patch 0023
++ * keeps the CCM clock on. Nothing here may be read or written by DMA, LTDC or
++ * DMA2D: they cannot reach the CCM.
++ */
++#ifndef CCM_H
++#define CCM_H
++
++#define CCM_STACK_LO    0x10000000u     /* main thread stack, grows down */
++#define CCM_STACK_TOP   0x10008000u
++#define CCM_STACK_FILL  0x5a5a5a5au     /* unused stack words, read by tools/ccm/stack.py */
++
++#endif /*CCM_H*/
+diff --git a/src/main.c b/src/main.c
+index 88d6d75d56c7b713ccdb90769e6d6390aca89f21..2a316fc3cceb2d629e6bc3fe201ab6e771f5ddde 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -22,6 +22,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <stdint.h>
+ 
+ #include "lvgl/lvgl.h"
+ #include "lvgl/demos/lv_demos.h"
+@@ -29,6 +30,7 @@
+ #include "src/lib/driver_backends.h"
+ #include "src/lib/simulator_util.h"
+ #include "src/lib/simulator_settings.h"
++#include "src/lib/ccm.h"
+ 
+ /* Internal functions */
+ static void configure_simulator(int argc, char ** argv);
+@@ -152,12 +154,12 @@ static void configure_simulator(int argc, char ** argv)
+ }
+ 
+ /**
+- * @brief entry point
+- * @description start a demo
++ * @brief the real main, run on the CCM stack by main()
+  * @param argc the count of arguments in argv
+  * @param argv The arguments
+  */
+-int main(int argc, char ** argv)
++__attribute__((noinline))
++int lvglsim_main(int argc, char ** argv)
+ {
+ 
+     configure_simulator(argc, argv);
+@@ -203,3 +205,36 @@ int main(int argc, char ** argv)
+ 
+     return 0;
+ }
++
++/**
++ * @brief entry point: move the stack into the CCM and run lvglsim_main()
++ * @description The CCM sits on the CPU D-bus, so stack traffic no longer
++ * shares the S-bus and the SDRAM with the instruction fetches (docs/Hardware.md).
++ * The unused words are filled with CCM_STACK_FILL to measure the depth.
++ * @param argc the count of arguments in argv
++ * @param argv The arguments
++ */
++int main(int argc, char ** argv)
++{
++    for(volatile uint32_t * p = (uint32_t *)CCM_STACK_LO; p < (uint32_t *)CCM_STACK_TOP; p++)
++        *p = CCM_STACK_FILL;
++
++    /*FDPIC: r9 holds the GOT only where the compiler needs it (a call through
++     *the PLT leaves libc's there), so call through the function descriptor,
++     *which carries lvglsim_main's own r9*/
++    register int r0 __asm__("r0") = argc;
++    register char ** r1 __asm__("r1") = argv;
++    __asm__ volatile(
++        "mov r4, sp\n\t"
++        "mov r5, r9\n\t"
++        "mov sp, %2\n\t"
++        "ldr r9, [%3, #4]\n\t"
++        "ldr r12, [%3]\n\t"
++        "blx r12\n\t"
++        "mov sp, r4\n\t"
++        "mov r9, r5\n\t"
++        : "+r"(r0), "+r"(r1)
++        : "r"(CCM_STACK_TOP), "r"(lvglsim_main)
++        : "r2", "r3", "r4", "r5", "r12", "lr", "memory", "cc");
++    return r0;
++}
