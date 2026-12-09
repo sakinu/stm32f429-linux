@@ -1,0 +1,32 @@
+From 775fdb33dbafa417e1fdc601ea64b5d9a8b4dcd2 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Wed, 9 Dec 2026 22:59:37 +0800
+Subject: [PATCH 23/23] Keep the CCM RAM clock on for user programs on
+ STM32F429
+
+- no driver uses the ccmdatam gate, so clk_disable_unused turned it off
+  at boot and the 64 KB CCM at 0x10000000 could not be used
+- a flag on the gate: no kernel size cost (2.4 KB left before romfs)
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ drivers/clk/clk-stm32f4.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/clk/clk-stm32f4.c b/drivers/clk/clk-stm32f4.c
+index 565b4d9..bcafb2c 100644
+--- a/drivers/clk/clk-stm32f4.c
++++ b/drivers/clk/clk-stm32f4.c
+@@ -76,7 +76,8 @@ static const struct stm32f4_gate_data stm32f429_gates[] __initconst = {
+ 	{ STM32F4_RCC_AHB1ENR, 10,	"gpiok",	"ahb_div" },
+ 	{ STM32F4_RCC_AHB1ENR, 12,	"crc",		"ahb_div" },
+ 	{ STM32F4_RCC_AHB1ENR, 18,	"bkpsra",	"ahb_div" },
+-	{ STM32F4_RCC_AHB1ENR, 20,	"ccmdatam",	"ahb_div" },
++	{ STM32F4_RCC_AHB1ENR, 20,	"ccmdatam",	"ahb_div",
++		CLK_IGNORE_UNUSED },
+ 	{ STM32F4_RCC_AHB1ENR, 21,	"dma1",		"ahb_div" },
+ 	{ STM32F4_RCC_AHB1ENR, 22,	"dma2",		"ahb_div" },
+ 	{ STM32F4_RCC_AHB1ENR, 23,	"dma2d",	"ahb_div" },
+-- 
+2.47.3
+

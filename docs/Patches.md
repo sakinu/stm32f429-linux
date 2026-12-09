@@ -20,7 +20,7 @@
 | tslib | `cellphone/tslib/` | clone | 無 patch，只供建置連結 |
 | buildroot | `buildroot-2026.02/` | tar.xz，**非 git** | `patches/buildroot/` |
 
-主 repo 追蹤 79 個 patch 檔：`patches/linux/` 21、`patches/musl/` 20、
+主 repo 追蹤 81 個 patch 檔：`patches/linux/` 23、`patches/musl/` 20、
 `patches/buildroot/` 11、`patches/afboot-stm32/` 1、`cellphone/` 26。`doomgeneric/*.patch` 不在主 repo 裡，它們
 屬於那個獨立 repo。
 
@@ -28,7 +28,7 @@
 
 同樣叫 `.patch`，產生來源其實有五種，header 一看就能分辨。
 
-### 1. `patches/linux/`（21 個）— `git format-patch`
+### 1. `patches/linux/`（23 個）— `git format-patch`
 
 ```
 From d551f723ce0666d368d5d8faa5c326cc018b2bd7 Mon Sep 17 00:00:00 2001
@@ -38,8 +38,14 @@ Subject: [PATCH 19/20] Add time no set wallclock
 ```
 
 有完整 SHA、作者、日期與 `[PATCH N/20]`，表示來自一個**外部 kernel git clone** 的
-完整序列，用 `git format-patch` 匯出。前 20 個是一次性產生的整串；`0021`（SDIO TX FIFO 修正）是
-之後接續編號加上去的。
+完整序列，用 `git format-patch` 匯出。前 20 個是一次性產生的整串；`0021`（SDIO TX FIFO 修正）之後是接續編號加上去的：
+`0022` 把 SDIO 時脈記成 12 MHz（燒在板上的 kernel 從 2026-09-19 起就是 12 MHz，但只改在 buildroot 的樹裡），
+`0023` 讓 CCM 的時脈開機後保持開著（見 `Hardware.md`「CCM 的用法規劃」）。
+
+新增 kernel patch 的做法：解開 `dl/linux/linux-7.0.tar.xz`，依序套上 `patches/linux/`，`git init` 後提交成基準，
+改完 `git commit -s`，再 `git format-patch --start-number N`。新 patch 也要複製到
+`buildroot-2026.02/board/stmicroelectronics/stm32f429-disco/patches/linux/`，並在 `output/build/linux-7.0/` 套上
+（`make build` 不會重新套用 patch）。燒錄前用同一份基準樹和 build tree 逐檔比對，確認沒有只存在 build tree 的改動。
 
 ### 2. `patches/buildroot/`（11 個）— format-patch，但分批編號
 

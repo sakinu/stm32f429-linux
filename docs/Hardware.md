@@ -97,29 +97,29 @@ DMA1 的 peripheral port 不經過 bus matrix，直接接到 APB1 bridge。所�
 ### 不會衝突的
 
 - **CCM**：只有 CPU D-bus 能存取，適合放 CPU 專用、頻繁讀寫的資料（例如 stack、查表）。
-  缺點：不能執行程式碼，DMA、LTDC、DMA2D 也讀不到。**目前時脈是關的**，用法見下一節。
+  缺點：不能執行程式碼，DMA、LTDC、DMA2D 也讀不到。Linux 開機時會關掉它的時脈（kernel `0023` 修正），用法見下一節。
 
 ## CCM 的用法規劃
 
 CCM 是 `0x1000_0000` 起的 64 KB，以下是規劃，除了「現況」都還沒實作。
 
-### 現況：時脈被 Linux 關掉了
+### 時脈：Linux 開機時會關掉它，kernel `0023` 讓它保持開著
 
 - 2026-12-09 在板上讀 `RCC_AHB1ENR`（`0x4002_3830`）得到 `0x008007ff`，bit 20 `CCMDATARAMEN` 是 0。
 - reset 時這個 bit 預設是 1。Linux 的 `clk-stm32f4.c` 把它註冊成 gate `ccmdatam`，flags 是 0，
   device tree 裡也沒有人用它，所以開機時 `clk_disable_unused` 把它關了。
-- 時脈關著時讀寫 CCM 的結果沒有實測過，在打開之前不要碰。
+- kernel patch `0023` 給這個 gate 加上 `CLK_IGNORE_UNUSED`，開機後時脈保持開著。
 - Linux 不管理 CCM：device tree 的 memory 只有 `0x9000_0000` 那 8 MB。沒有 MPU，
   user program 用固定位址存取，和 SRAM1–3 一樣，要自己協調誰用哪一段（`Board.md`「內部 SRAM」）。
 
-打開時脈的做法：
+考慮過的做法：
 
-| 做法 | 要改的地方 | 評估 |
-|---|---|---|
-| device tree 加 `mmio-sram` 節點 `sram@10000000`，`clocks = <&rcc 0 STM32F4_AHB1_CLOCK(CCMDATARAM)>`，並開 `CONFIG_SRAM` | kernel（要燒錄） | **建議**：`drivers/misc/sram.c` 會 enable 它的 clock，gate 有了使用者就不會被關；DT 上也記下了這塊記憶體 |
-| `ccmdatam` gate 加 `CLK_IGNORE_UNUSED` | kernel patch | 改動最小，但這塊記憶體在 DT 裡仍然沒有記錄 |
-| bootargs 加 `clk_ignore_unused` | DT | 所有沒用到的 gate 都不關，不建議 |
-| user program 自己設 `RCC_AHB1ENR` bit 20 | 不動 kernel | 只適合實驗：和 kernel 對 RCC 的 read-modify-write 會互相蓋掉 |
+| 做法 | 評估 |
+|---|---|
+| `ccmdatam` gate 加 `CLK_IGNORE_UNUSED`（**採用，`0023`**） | 只是一個 flag，kernel 不變大 |
+| device tree 加 `mmio-sram` 節點並開 `CONFIG_SRAM` | DT 上會記下這塊記憶體，但要多編 SRAM driver 和 genalloc。kernel 結束在 `0x0816_8690`，romfs 從 `0x0816_9000` 開始，只剩 2,416 B，放不下 |
+| bootargs 加 `clk_ignore_unused` | 所有沒用到的 gate 都不關，不建議 |
+| user program 自己設 `RCC_AHB1ENR` bit 20 | 和 kernel 對 RCC 的 read-modify-write 會互相蓋掉，只適合實驗 |
 
 ### 為什麼值得用
 
@@ -164,14 +164,14 @@ cellphone 開 DOOM 時，lvglsim 還在背景（`Board.md`），它的 stack 和
 | `0x1000_8400`–`0x1000_BFFF`（15 KB） | 保留 |
 | `0x1000_C000`–`0x1000_FFFF`（16 KB） | DOOM：`colormaps` 和其他熱資料 |
 
-實作順序：先在 kernel 打開時脈（要同意燒錄）；再用 `tools/bankbench` 那類小程式量 CCM 和 SDRAM 的讀寫延遲；
+實作順序：kernel `0023` 打開時脈之後，先用 `tools/bankbench` 那類小程式量 CCM 和 SDRAM 的讀寫延遲；
 最後才搬 lvglsim 的 stack，並用效能測試比較前後。
 
 ## 放置資料的原則
 
 | 用途 | 建議位置 | 理由 |
 |---|---|---|
-| CPU 專用的熱資料、stack | CCM（要先打開時脈） | 永遠不被搶，也不和取指令排隊 |
+| CPU 專用的熱資料、stack | CCM（kernel `0023` 起可用） | 永遠不被搶，也不和取指令排隊 |
 | CPU 熱迴圈的程式碼 | SRAM3 或 SRAM1 | 避開 FMC；但仍經 S-bus |
 | CPU 寫、DMA/DMA2D 讀的 buffer | 和 CPU 其他熱資料不同塊的 SRAM | 不同 slave 才能平行 |
 | LTDC framebuffer | SDRAM（放不進 SRAM） | 注意行寬 64 byte 對齊；其他 SDRAM 流量越少越好 |
