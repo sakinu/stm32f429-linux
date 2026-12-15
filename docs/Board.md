@@ -32,6 +32,10 @@
 
 - no-MMU：每個映射都要實體連續，碎片化會一直累積到重開機。DOOM 結束後若再重開
   `lvglsim`，可能因為配不到連續記憶體而失敗（order-8），這時要 reset。
+- page cache 落在當下最小的空閒區塊，nommu 又沒有 compaction，留下的頁會擋住相鄰區塊合併。DOOM 讀過的 WAD
+  約 1.7 MB，所以 `lvglsim` 在 DOOM 結束後用 `posix_fadvise(DONTNEED)` 丟掉它（cellphone `0028`，kernel 開
+  `CONFIG_ADVISE_SYSCALLS`）。之後擋住合併的主要是 DOOM 執行時配置的 slab，無法移動。`tools/physmap.py` 經 SWD
+  畫出每一頁屬於誰。
 - 量測前一律先 reset，起始條件才會一樣。
 - `lvglsim` 閒置 30 秒會自動上鎖。
 

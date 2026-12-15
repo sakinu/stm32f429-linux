@@ -24,7 +24,7 @@
 | Music 播放畫面 | 每秒更新一次（進度與時間） | `037d3f1` |
 | LVGL heap：在桌面 / 峰值 | 約 143–149 KB / 235 KB（池 384 KB，mmap 在 SDRAM bank 2；字型快取占約 34 KB；X-Large 約 170 KB）。桌面快照與相片檢視的解碼圖在 heap 外的 3 × 128 KB 大緩衝區 | `926f0f8` |
 | lvglsim 主迴圈 stack（CCM） | 最深約 10.2 KB／32 KB（`tools/ccm/stack.py`） | `b641b05` |
-| 系統 MemFree：開機 / 桌面 / DOOM 執行中 / DOOM 結束後 | 4,356 / 1,800 / 452–556 / 1,460–1,564 kB，差異是 page cache（`Cached` 2,108–2,208 kB）。DOOM 執行中最大連續空閒 256 KB | `b641b05` |
+| 系統 MemFree：開機 / 桌面 / DOOM 執行中 / DOOM 結束後 | 4,332–4,336 / 1,764–1,768 / 476–488 / 3,228–3,316 kB（丟掉 page cache 前 DOOM 結束後 1,460–1,564）。DOOM 結束後 page cache 424–452 KB（之前 2,184 KB，其中 WAD 1,736 KB）；lvglsim 重新配好大緩衝區後最大連續空閒 256–512 KB，3 次都沒有配置失敗（之前 3 次 1 次失敗）。DOOM 執行中最大連續空閒 256 KB | cellphone `0028` |
 | 換文字大小（從按下算，含下拉選單收起） | 切回 Normal 0.94–1.00、Small 1.00–1.05、Large 0.96–1.02、X-Large 1.01–1.06 s（基準 1.30–1.34 / 1.38–1.41 / 1.33–1.36 / 1.36 s）。結果裡的 `CLOCK` 是狀態列時鐘的翻頁，不算 | `b641b05` |
 | `lvglsim` text 大小 | 706,490 B；bss 5.2 KB | `b641b05` |
 | DOOM timedemo（tic 70→245） | 12.35 fps（stack 也放 CCM 前 11.34，`colormaps` 放 CCM 前 10.47 fps） | doomgeneric `0010` |

@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Tue, 15 Dec 2026 16:35:21 +0800
+Subject: [PATCH] perf(cellphone): drop DOOM's page cache when it exits
+
+- the WAD's cached pages kept DOOM's freed blocks from merging
+- the 384 KB big buffer then could not be re-allocated in one block
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ demos/cellphone/lv_demo_cellphone.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
+index 59a27b202e16ddc2a4a469f9f382895ba807bfc8..b039e37de8168110036104e2499fbf9b569db52e 100644
+--- a/demos/cellphone/lv_demo_cellphone.c
++++ b/demos/cellphone/lv_demo_cellphone.c
+@@ -18,6 +18,7 @@
+ #include <time.h>
+ #include <unistd.h>      /* vfork / execl / _exit for the DOOM app */
+ #include <sys/wait.h>    /* waitpid */
++#include <fcntl.h>       /* posix_fadvise: drop DOOM's page cache */
+ #include "lv_demo_cellphone_anim.h"
+ #include "lv_demo_cellphone_bigbuf.h"
+ #include "lv_demo_cellphone_home.h"
+@@ -396,6 +397,17 @@ extern void lv_linux_drm_set_master(lv_display_t * disp);
+ extern void lv_linux_drm_release_buffers(lv_display_t * disp);
+ extern void lv_linux_drm_rebuild_buffers(lv_display_t * disp);
+ 
++/* Drop a file's page cache. Left behind, DOOM's WAD pages sit between the
++ * blocks DOOM frees and keep them from merging, so the big buffers can't be
++ * re-allocated (nommu has no compaction). */
++static void drop_page_cache(const char * path)
++{
++    int fd = open(path, O_RDONLY);
++    if(fd < 0) return;
++    posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
++    close(fd);
++}
++
+ static void doom_launch_cb(lv_timer_t * t)
+ {
+     lv_display_t * disp = lv_display_get_default();
+@@ -414,6 +426,8 @@ static void doom_launch_cb(lv_timer_t * t)
+         int status;
+         waitpid(pid, &status, 0);            /* block (LVGL paused) until DOOM exits */
+     }
++    drop_page_cache("/root/doom1.wad");      /* before re-allocating the buffers */
++    drop_page_cache("/root/doomdrm-single");
+     lv_linux_drm_set_master(disp);           /* take the panel back */
+     lv_linux_drm_rebuild_buffers(disp);      /* re-create the display buffers */
+     if(lent) cellphone_bigbuf_reclaim();

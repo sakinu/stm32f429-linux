@@ -41,7 +41,7 @@ stm32f429-linux/
 │
 ├── cellphone/                 # LVGL「手機模擬器」App（見下方「顯示與圖形架構」）
 │   ├── cellphone-build.sh
-│   ├── 0001~0027-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
+│   ├── 0001~0028-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
 │   ├── lv_port_linux/         # 每次 full build 都會重新 clone 出來的上游樹（固定 commit，.gitignore）
 │   └── tslib/                 # 觸控輸入函式庫（從上游 clone 固定 commit，建置後快取，.gitignore）
 │
@@ -168,6 +168,7 @@ patch（lvgl 20 個、port 8 個，各是一個 commit）：
 | `0025` (port) | LVGL heap 改用 mmap 配置，放在 SDRAM bank 2（至少不和程式碼同 bank）；`.bss` 少 384 KB（`src/lib/mem_pool_bank.c`） |
 | `0026` (port) | 主迴圈的 stack 移到 CCM（`0x1000_0000` 起 32 KB），不再和取指令搶 SDRAM 與 S-bus；未用的部分填 `0x5a5a5a5a`，`tools/ccm/stack.py` 讀深度（`src/lib/ccm.h`） |
 | `0027` (port) | `lv_global_t` 放 CCM（`0x1000_8000`，`LV_GLOBAL_CUSTOM`），取用不必經 GOT |
+| `0028` (lvgl) | DOOM 結束後、重新配置畫面與大緩衝區之前，用 `posix_fadvise(DONTNEED)` 丟掉 `doom1.wad` 與 `doomdrm-single` 的 page cache（kernel 需 `CONFIG_ADVISE_SYSCALLS`） |
 
 計時／診斷用的程式不在這個系列裡，放在主 repo 的 `profiling` 分支
 （`cellphone/profiling/`，用 `profiling.sh apply|remove` 套用或移除）。
