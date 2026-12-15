@@ -41,7 +41,7 @@ stm32f429-linux/
 │
 ├── cellphone/                 # LVGL「手機模擬器」App（見下方「顯示與圖形架構」）
 │   ├── cellphone-build.sh
-│   ├── 0001~0029-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
+│   ├── 0001~0030-*.patch     # 疊在 lv_port_linux 上游 cellphone 分支上的功能/效能 patch
 │   ├── lv_port_linux/         # 每次 full build 都會重新 clone 出來的上游樹（固定 commit，.gitignore）
 │   └── tslib/                 # 觸控輸入函式庫（從上游 clone 固定 commit，建置後快取，.gitignore）
 │
@@ -170,6 +170,7 @@ patch（lvgl 20 個、port 8 個，各是一個 commit）：
 | `0027` (port) | `lv_global_t` 放 CCM（`0x1000_8000`，`LV_GLOBAL_CUSTOM`），取用不必經 GOT |
 | `0028` (lvgl) | DOOM 結束後、重新配置畫面與大緩衝區之前，用 `posix_fadvise(DONTNEED)` 丟掉 `doom1.wad` 與 `doomdrm-single` 的 page cache（kernel 需 `CONFIG_ADVISE_SYSCALLS`） |
 | `0029` (port) | 啟動時對自己的執行檔（`/proc/self/exe`）`posix_fadvise(DONTNEED)`：nommu 在 exec 時已把整個程式複製進行程記憶體，檔案的 page cache（約 930 KB）不會再用到 |
+| `0030` (lvgl) | DOOM 結束後對 `/dev/mmcblk0p1` 做 `ioctl(BLKFLSBUF)`：kernel 最近 16 個 buffer_head 的 LRU 會留住 WAD 的 indirect block，讓約 15 頁 metadata 丟不掉；fadvise 在單核心 kernel 上清不到這個 LRU |
 
 計時／診斷用的程式不在這個系列裡，放在主 repo 的 `profiling` 分支
 （`cellphone/profiling/`，用 `profiling.sh apply|remove` 套用或移除）。

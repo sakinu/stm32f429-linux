@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Tue, 15 Dec 2026 23:32:18 +0800
+Subject: [PATCH] perf(cellphone): drop the filesystem's metadata cache when
+ DOOM exits
+
+- the 16-entry buffer_head LRU kept DOOM's WAD indirect blocks pinned
+- fadvise can't release it on a UP kernel; BLKFLSBUF on the SD partition does
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ demos/cellphone/lv_demo_cellphone.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/demos/cellphone/lv_demo_cellphone.c b/demos/cellphone/lv_demo_cellphone.c
+index b039e37de8168110036104e2499fbf9b569db52e..2dd6b0cc4f4ede4e6d9c35d7e1a813dccfbca54f 100644
+--- a/demos/cellphone/lv_demo_cellphone.c
++++ b/demos/cellphone/lv_demo_cellphone.c
+@@ -19,6 +19,8 @@
+ #include <unistd.h>      /* vfork / execl / _exit for the DOOM app */
+ #include <sys/wait.h>    /* waitpid */
+ #include <fcntl.h>       /* posix_fadvise: drop DOOM's page cache */
++#include <sys/ioctl.h>   /* BLKFLSBUF */
++#include <sys/mount.h>
+ #include "lv_demo_cellphone_anim.h"
+ #include "lv_demo_cellphone_bigbuf.h"
+ #include "lv_demo_cellphone_home.h"
+@@ -408,6 +410,17 @@ static void drop_page_cache(const char * path)
+     close(fd);
+ }
+ 
++/* Drop the filesystem's cached metadata. DOOM's WAD reads leave its indirect
++ * blocks in the kernel's LRU of the last 16 buffer_heads, which pins their
++ * pages; fadvise can't release that LRU on a UP kernel, BLKFLSBUF can. */
++static void drop_metadata_cache(const char * dev)
++{
++    int fd = open(dev, O_RDONLY);
++    if(fd < 0) return;
++    ioctl(fd, BLKFLSBUF, 0);
++    close(fd);
++}
++
+ static void doom_launch_cb(lv_timer_t * t)
+ {
+     lv_display_t * disp = lv_display_get_default();
+@@ -428,6 +441,7 @@ static void doom_launch_cb(lv_timer_t * t)
+     }
+     drop_page_cache("/root/doom1.wad");      /* before re-allocating the buffers */
+     drop_page_cache("/root/doomdrm-single");
++    drop_metadata_cache("/dev/mmcblk0p1");
+     lv_linux_drm_set_master(disp);           /* take the panel back */
+     lv_linux_drm_rebuild_buffers(disp);      /* re-create the display buffers */
+     if(lent) cellphone_bigbuf_reclaim();
