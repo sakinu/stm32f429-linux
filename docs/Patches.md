@@ -21,7 +21,7 @@
 | buildroot | `buildroot-2026.02/` | tar.xz，**非 git** | `patches/buildroot/` |
 
 主 repo 追蹤 83 個 patch 檔：`patches/linux/` 23、`patches/musl/` 20、
-`patches/buildroot/` 11、`patches/afboot-stm32/` 1、`cellphone/` 29。`doomgeneric/*.patch` 不在主 repo 裡，它們
+`patches/buildroot/` 11、`patches/afboot-stm32/` 1、`cellphone/` 30。`doomgeneric/*.patch` 不在主 repo 裡，它們
 屬於那個獨立 repo。
 
 ## 五種 patch 產生方式
@@ -107,7 +107,7 @@ kernel fails ...
 只有 `Subject:` + 說明文字 + `---` + diff，沒有 From/SHA/Date。純手寫，說明本身就是
 patch 的主要價值（記錄為什麼需要它）。
 
-### 5. `doomgeneric/`（10 個）與 `cellphone/`（29 個）
+### 5. `doomgeneric/`（10 個）與 `cellphone/`（30 個）
 
 **doomgeneric** 是純 `git diff`，沒有 header，第一行就是 `diff --git`。規則：每個 commit 在改原始碼的同時，新增一個等於
 `git diff <commit>~1 <commit> -- doomgeneric/` 的 patch 檔。

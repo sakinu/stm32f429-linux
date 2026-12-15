@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Tue, 15 Dec 2026 18:12:05 +0800
+Subject: [PATCH] perf(main): drop the executable's page cache at start
+
+- nommu copies the program at exec; the file's ~930 KB cache is never read again
+- free memory at the lock screen 1.9 -> 2.9 MB
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ src/main.c | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/src/main.c b/src/main.c
+index ffeac03e54b70cc3d17c164e8ef76e35eb44b0e5..49e55a698986cfd7d8aa8d92d03844f994a04ddd 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -23,6 +23,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <stdint.h>
++#include <fcntl.h>
+ 
+ #include "lvgl/lvgl.h"
+ #include "lvgl/src/lvgl_private.h"
+@@ -210,6 +211,20 @@ int lvglsim_main(int argc, char ** argv)
+     return 0;
+ }
+ 
++/**
++ * @brief drop the page cache of our own executable
++ * @description Without an MMU the kernel copies the whole program into its own
++ * memory at exec, so the file's page cache (~930 KB) is never used again; left
++ * alone it stays until memory runs short, scattered where it splits free blocks.
++ */
++static void drop_exe_page_cache(void)
++{
++    int fd = open("/proc/self/exe", O_RDONLY);
++    if(fd < 0) return;
++    posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
++    close(fd);
++}
++
+ /**
+  * @brief entry point: move the stack into the CCM and run lvglsim_main()
+  * @description The CCM sits on the CPU D-bus, so stack traffic no longer
+@@ -220,6 +235,8 @@ int lvglsim_main(int argc, char ** argv)
+  */
+ int main(int argc, char ** argv)
+ {
++    drop_exe_page_cache();
++
+     /*lv_init() reads lv_global_t->inited before it clears it*/
+     memset((void *)CCM_LV_GLOBAL, 0, CCM_LV_GLOBAL_SIZE);
+     for(volatile uint32_t * p = (uint32_t *)CCM_STACK_LO; p < (uint32_t *)CCM_STACK_TOP; p++)
