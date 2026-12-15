@@ -220,6 +220,9 @@ SW 繪圖單元不支援 skew。用了 skew 的物件，LVGL 仍會配置一個 
    - `f_textsize.py`：文字大小的切換（輪流 Normal ↔ 各大小）、heap 與各大小的截圖；
      `set SIZE` 只切換，之後可接 `f_fontcache.py` 量該字級的快取。
    - SWO 取樣（`tools/swoprof.py`）：看時間花在哪個函式，要按時間切段看，閒置時間才不會混進平均。
+6. **kernel：** 量之前用 `tools/kernels.py which` 確認板上跑的是哪一顆存檔的 kernel。比較不同 kernel
+   時，用 `tools/kernels.py flash <KEY>` 切換，不重新 build；`physmap`、`swoprof` 設 `KERNEL=<KEY>`
+   才會用對的符號（見 `WorkFlow.md`「Kernel 存檔」）。
 
 ## 量完之後
 
@@ -228,3 +231,4 @@ SW 繪圖單元不支援 skew。用了 skew 的物件，LVGL 仍會配置一個 
    - 在 `History.md` 加一列。
    - 原始輸出放進 `perf/raw/<項目>-<commit>.txt`。
    - 步驟見 `perf/README.md`。
+   - commit 會帶 `Measured-on: <開發 commit>` 和 `Kernel: <kernel 存檔的 KEY>` 兩個 trailer。

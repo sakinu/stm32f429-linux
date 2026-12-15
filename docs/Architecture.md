@@ -53,6 +53,7 @@ stm32f429-linux/
 ├── buildroot-2026.02/          # `fetch.sh` 解壓出來的 buildroot 樹（.gitignore，不進 git）
 ├── rootfs/                     # `make initromfs` 產生：極簡 romfs，燒進 XIP flash
 ├── rootfs-ext2/ , rootfs-ext2.img  # `make rootfs-ext2` 產生：SD 卡上的實際應用程式檔案系統
+├── kernels/                    # 存檔的 kernel，一顆一個 <commit>-<輸入雜湊>[-label]/，換 kernel 直接燒（.gitignore，見 WorkFlow.md「Kernel 存檔」）
 └── datasheet/                  # STM32F427/F429 datasheet (DS9405)，查硬體週邊規格用
 ```
 

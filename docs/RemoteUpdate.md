@@ -35,7 +35,7 @@ make sdcard SDCARD_DEV=/dev/sdX1          # 重燒整張卡，rootfs-ext2 已包
 每 byte 間隔 2 ms，只適合這種小檔案。之後只有下列情況還需要拔卡：
 
 - 整張 SD 卡重建（檔案系統損壞、改分割、大量檔案異動）。
-- kernel、romfs、`init` 的改動不在 SD 卡上，本來就用 `make flash` 經 ST-Link 更新，不需要拔卡。
+- kernel、romfs、`init` 的改動不在 SD 卡上，本來就用 `make flash` 經 ST-Link 更新，不需要拔卡；換回存過的 kernel 用 `tools/kernels.py flash <KEY>`（見 `WorkFlow.md`「Kernel 存檔」）。
 
 ## 為什麼這樣做
 

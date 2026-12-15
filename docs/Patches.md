@@ -53,6 +53,7 @@ tarball、`patches/linux/`、`linux.config`，在 `tmp/linux-check/` 重新編�
 看 `tmp/linux-check/report/summary.txt`：`source.diff` 或 `untracked.txt` 不是空的，就是 build tree 有沒進 patch 的改動；
 `config.diff` 不是空的，就是 `.config` 沒存回 `linux.config`。exit 0 表示全部一致。
 舊的 `generate_patch.sh` 會對 build tree 跑 `distclean`，不要拿來檢查。
+檢查通過後用 `tools/kernels.py save` 把這顆 kernel 存進 `kernels/`，之後切換 kernel 改燒存檔（見 `WorkFlow.md`「Kernel 存檔」）。
 
 ### 2. `patches/buildroot/`（11 個）— format-patch，但分批編號
 

@@ -38,6 +38,10 @@ make linux-rebuild       # 只重建 kernel（xipImage），不重跑整個 buil
 make initromfs            # kernel 换了通常要重新打包 romfs
 ```
 
+kernel 重建後、燒錄前：先跑 `tools/linux-check.sh` 確認 build tree 和 `patches/linux`、`linux.config` 一致，
+再用 `tools/kernels.py save` 存檔（實驗用的改動加 `--label`）。之後要回到任何一顆存過的 kernel，
+用 `tools/kernels.py flash <KEY>`，不要在 build tree 反向套 patch 重 build（見「8. Kernel 存檔」）。
+
 > `uClibc-ng.config` 目前不影響實際建置結果（這個 target 走的是 musl，見
 > `Architecture.md` 的工具鏈說明），改它不需要特別動作，但檔案還是會被
 > `fetch.sh` 複製，習慣上跟其他設定檔一起處理。
@@ -159,6 +163,10 @@ make flash
 flash（`0x08000000` 起）。這只涵蓋**內部 flash 的內容**（見 `Architecture.md`
 的兩層 rootfs 說明）。
 
+`make flash` 燒的是 buildroot `output/images/` 現在的 kernel。燒新 kernel 前先 `tools/kernels.py save`；
+要燒以前的 kernel 則用 `tools/kernels.py flash <KEY>`（kernel 和 dtb 用存檔的，bootloader 與 romfs 用現在的），
+見「8. Kernel 存檔」。
+
 SD 卡內容（`rootfs-ext2.img`）另外燒，寫進板子上 `init.c` 會掛載的那個分割區
 （`/dev/mmcblk0p1`）：
 
@@ -178,21 +186,60 @@ make cellphone-rebuild
 make push FILES="cellphone/build/bin/lvglsim"
 ```
 
+### 8. Kernel 存檔：實驗間切換 kernel 不重新 build
+
+每顆燒上板子的 kernel 都存一份在 `kernels/<KEY>/`（不進 git），之後要回到它就直接燒存檔，
+不必在 buildroot 的 build tree 裡反向套 patch、改 config、重新 build。工具是
+`tools/kernels.py`（`tools/` 不進 main，腳本在 perf-log）：
+
+```sh
+tools/kernels.py save [--label pb7] [--note "..."]   # 存下 buildroot 現在 build 出的 kernel
+tools/kernels.py build <commit> [--note "..."]       # 在 tmp/kernel-build 依某個 main commit 補建一份
+tools/kernels.py list                                # 列出存檔
+tools/kernels.py which                               # 板上跑的是哪一份（比對 /proc/version）
+tools/kernels.py flash <KEY>                         # 燒錄某一份並驗證
+```
+
+- **KEY** 是 `<main commit>-<輸入雜湊>[-<label>]`。雜湊涵蓋 kernel tarball、`patches/linux/*.patch`、
+  `linux.config`，輸入相同雜湊就相同。輸入和 commit 不同（實驗中）時必須加 `--label`。
+- **存什麼：** `xipImage`、dtb（燒錄用）；`System.map`、`vmlinux`、`offsets.json`（physmap、swoprof
+  讀的符號和 struct 位置）；`config`、`inputs/`（當時的 `linux.config` 與 patches）；`INFO`；`SHA256SUMS`。
+  只存 kernel：bootloader 和 `rootfs.romfs` 燒錄時用 `output/images/` 現有的。
+- **save** 只收 `tools/linux-check.sh` 檢查過、和 git 追蹤的輸入完全一致的 build；沒有最近一次乾淨的
+  檢查時它會自己先跑。**build** 用 linux-check 的方式在自己的目錄建置，不動 buildroot 的 build tree。
+- **flash** 檢查 `SHA256SUMS`，經 `flash.sh` 燒錄，用 SWD 讀回 flash 比對，開機後確認 `/proc/version`
+  和存檔一致。
+- **分析工具：** `KERNEL=<KEY>` 讓 `tools/physmap.py`（含 `scenario_mem.py --physmap`）和
+  `tools/swoprof.py` 改用存檔的符號；不設就用 buildroot 的 build tree。physmap 會經 SWD 讀板上的
+  `linux_banner`，和所選的 kernel 不同就停止；swoprof 只警告，並把 KEY 記在 `meta.json`，之後
+  `--analyze` 會用同一份。
+
+做 kernel 實驗的流程：
+
+1. `tools/kernels.py which`：確認板上的 kernel 有存檔；沒有的話先查清楚是誰燒的。
+2. 改 kernel、`make linux-rebuild`、`tools/linux-check.sh`，`tools/kernels.py save --label <名稱>`，再燒錄。
+3. 量測時設 `KERNEL=<KEY>`；`tools/perf_record.sh commit` 會在 perf-log 的紀錄加上 `Kernel: <KEY>`
+   trailer（取 `$KERNEL`，沒設就用 `which` 問板子）。
+4. 回到原本的 kernel：`tools/kernels.py flash <原本的 KEY>`。build tree 不必還原；之後要採用哪個版本，
+   再把它的輸入（存檔的 `inputs/`）提交進 main。
+
 ## 常用組合速查表
 
 | 改了什麼 | 跑什麼 |
 |---|---|
 | 全新環境 / 想重現 CI | `make` |
 | `patches/*`、`buildroot.config`、`linux.config` | `rm -rf buildroot-2026.02 && make fetch defconfig build` |
-| 只想改 kernel `.config` | `make linux-menuconfig && make linux-rebuild && make initromfs` |
+| 只想改 kernel `.config` | `make linux-menuconfig && make linux-rebuild && make initromfs`，燒錄前 `tools/linux-check.sh` + `tools/kernels.py save --label <名稱>` |
 | `init/init.c` | `make initromfs` |
 | `cellphone/lv_port_linux/` 原始碼（快速迭代） | `make cellphone-rebuild && make rootfs-ext2` |
 | `lv_port_linux/` 或 `lvgl/` 的改動要留下來 | 在該 repo `git commit -s`，再 `make cellphone-patches`，然後提交 `cellphone/*.patch` |
 | 拿到新的 `cellphone/000N-*.patch`（pull、切換分支） | `make cellphone FORCE=1 && make rootfs-ext2`（會丟棄 `lv_port_linux/` 的本機改動） |
 | `doomgeneric/doomgeneric/*.c`（例如 `i_video.c`） | `make doom-rebuild && make rootfs-ext2` |
 | 只想重新打包 SD 卡 image（binary 沒變） | `make rootfs-ext2` |
-| 燒錄 kernel 前確認沒有未追蹤的改動 | `tools/linux-check.sh`（`--board` 連板上 flash 一起比），看 `tmp/linux-check/report/summary.txt` |
+| 燒錄 kernel 前確認沒有未追蹤的改動並存檔 | `tools/linux-check.sh`（`--board` 連板上 flash 一起比），看 `tmp/linux-check/report/summary.txt`；通過後 `tools/kernels.py save` |
 | 燒錄內部 flash | `make flash` |
+| 存下這次 build 的 kernel / 換回某個存檔的 kernel | `tools/kernels.py save` / `tools/kernels.py flash <KEY>`（見「Kernel 存檔」） |
+| 板上跑的是哪一顆 kernel | `tools/kernels.py which` |
 | 重新打包並燒錄 SD 卡 | `make sdcard SDCARD_DEV=/dev/sdX1` |
 | 不拔卡更換 SD 卡上的檔案 | `make push FILES="cellphone/build/bin/lvglsim"`（見 `RemoteUpdate.md`） |
 | 建置完想驗收 | `./check.sh` |
