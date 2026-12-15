@@ -20,7 +20,7 @@
 | tslib | `cellphone/tslib/` | clone | 無 patch，只供建置連結 |
 | buildroot | `buildroot-2026.02/` | tar.xz，**非 git** | `patches/buildroot/` |
 
-主 repo 追蹤 90 個 patch 檔：`patches/linux/` 27、`patches/musl/` 20、
+主 repo 追蹤 91 個 patch 檔：`patches/linux/` 28、`patches/musl/` 20、
 `patches/buildroot/` 11、`patches/afboot-stm32/` 1、`cellphone/` 31。`doomgeneric/*.patch` 不在主 repo 裡，它們
 屬於那個獨立 repo。
 
@@ -28,7 +28,7 @@
 
 同樣叫 `.patch`，產生來源其實有五種，header 一看就能分辨。
 
-### 1. `patches/linux/`（27 個）— `git format-patch`
+### 1. `patches/linux/`（28 個）— `git format-patch`
 
 ```
 From d551f723ce0666d368d5d8faa5c326cc018b2bd7 Mon Sep 17 00:00:00 2001
@@ -42,6 +42,7 @@ Subject: [PATCH 19/20] Add time no set wallclock
 `0022` 把 SDIO 時脈記成 12 MHz（燒在板上的 kernel 從 2026-09-19 起就是 12 MHz，但只改在 buildroot 的樹裡），
 `0023` 讓 CCM 的時脈開機後保持開著（見 `Hardware.md`「CCM 的用法規劃」）。
 `0024`–`0027` 縮小 kernel：`0024` 讓 mmci 從 DT 的 `voltage-ranges` 取得 SD 卡電壓（3.3 V），才能關掉 `CONFIG_REGULATOR`；`0025` 新增 `CONFIG_DRM_NO_EDID`（固定面板用不到 EDID）；`0026` 讓 pinctrl 直接用 const 的腳位表，不再在 RAM 複製一份（F429 上 32 KB）；`0027` 新增 `CONFIG_PINCTRL_STM32_NO_FUNC_NAMES`（拿掉只有 debugfs 會印的替代功能名稱）。
+`0028` 讓單核心的 `lru_add_drain_all()` 和 SMP 版一樣放掉 buffer_head LRU：否則 ext2 最近查過的 16 個 buffer 一直釘住所在的頁，對區塊裝置 `posix_fadvise(DONTNEED)` 丟不掉它們。
 
 新增 kernel patch 的做法：解開 `dl/linux/linux-7.0.tar.xz`，依序套上 `patches/linux/`，`git init` 後提交成基準，
 改完 `git commit -s`，再 `git format-patch --start-number N`。新 patch 也要複製到

@@ -34,7 +34,7 @@
   `lvglsim`，可能因為配不到連續記憶體而失敗（order-8），這時要 reset。
 - page cache 落在當下最小的空閒區塊，nommu 又沒有 compaction，留下的頁會擋住相鄰區塊合併。DOOM 讀過的 WAD
   約 1.7 MB，所以 `lvglsim` 在 DOOM 結束後用 `posix_fadvise(DONTNEED)` 丟掉它（cellphone `0028`，kernel 開
-  `CONFIG_ADVISE_SYSCALLS`）；啟動時也丟掉自己執行檔的 page cache（`0029`，nommu 執行時用的是複製出來的那份）；DOOM 結束後再用 `BLKFLSBUF` 放掉 buffer_head LRU 留住的 ext2 metadata（`0030`）。之後擋住合併的主要是 DOOM 執行時配置的 slab，無法移動。`tools/physmap.py` 經 SWD
+  `CONFIG_ADVISE_SYSCALLS`）；啟動時也丟掉自己執行檔的 page cache（`0029`，nommu 執行時用的是複製出來的那份）；DOOM 結束後也對 `/dev/mmcblk0p1` fadvise，丟掉 WAD 留下的 ext2 metadata（`0030`；kernel 需 linux `0028`，單核心的 `lru_add_drain_all()` 才會放掉 buffer_head LRU 對這些頁的引用）。之後擋住合併的主要是 DOOM 執行時配置的 slab，無法移動。`tools/physmap.py` 經 SWD
   畫出每一頁屬於誰。
 - 量測前一律先 reset，起始條件才會一樣。
 - `lvglsim` 閒置 30 秒會自動上鎖。

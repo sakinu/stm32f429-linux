@@ -1,0 +1,46 @@
+From 08b1a17582ad9031e37e0474df3e86d88f5553e9 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Wed, 16 Dec 2026 02:33:29 +0800
+Subject: [PATCH] Release the bh LRU in lru_add_drain_all() on UP
+
+On SMP, lru_add_drain_all() runs lru_add_and_bh_lrus_drain() on each CPU
+that has work, which also releases the buffer_heads held by that CPU's
+bh LRU. The !SMP version only called lru_add_drain(), so the last 16
+buffer_heads a filesystem looked up kept their pages pinned:
+posix_fadvise(POSIX_FADV_DONTNEED) on a block device, whose retry after
+a failure relies on lru_add_drain_all(), could not free them. On the
+STM32F429 those were DOOM's WAD indirect blocks, which split free memory
+after DOOM exits.
+
+Call lru_add_and_bh_lrus_drain() like lru_cache_disable() already does
+on !SMP.
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ mm/swap.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/mm/swap.c b/mm/swap.c
+index bb19ccbec..30c75c0ca 100644
+--- a/mm/swap.c
++++ b/mm/swap.c
+@@ -893,9 +893,15 @@ void lru_add_drain_all(void)
+ 	__lru_add_drain_all(false);
+ }
+ #else
++/*
++ * Like the SMP version, which runs lru_add_and_bh_lrus_drain() on every CPU
++ * with work: also drop the buffer_heads this CPU's bh LRU holds. Otherwise
++ * their pages stay pinned, and FADV_DONTNEED on a block device can never
++ * free the metadata the filesystem looked up last.
++ */
+ void lru_add_drain_all(void)
+ {
+-	lru_add_drain();
++	lru_add_and_bh_lrus_drain();
+ }
+ #endif /* CONFIG_SMP */
+ 
+-- 
+2.47.3
+
