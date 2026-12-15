@@ -118,7 +118,7 @@ CCM 是 `0x1000_0000` 起的 64 KB。「適合放什麼」的前三項已實作�
 | 做法 | 評估 |
 |---|---|
 | `ccmdatam` gate 加 `CLK_IGNORE_UNUSED`（**採用，`0023`**） | 只是一個 flag，kernel 不變大 |
-| device tree 加 `mmio-sram` 節點並開 `CONFIG_SRAM` | DT 上會記下這塊記憶體，但要多編 SRAM driver 和 genalloc。kernel 結束在 `0x0816_8690`，romfs 從 `0x0816_9000` 開始，只剩 2,416 B，放不下 |
+| device tree 加 `mmio-sram` 節點並開 `CONFIG_SRAM` | DT 上會記下這塊記憶體，但要多編 SRAM driver 和 genalloc。kernel 結束在 `0x0816_8690`，romfs 從 `0x0816_9000` 開始，只剩 2,416 B，放不下（當時；kernel 縮小後剩約 188 KB） |
 | bootargs 加 `clk_ignore_unused` | 所有沒用到的 gate 都不關，不建議 |
 | user program 自己設 `RCC_AHB1ENR` bit 20 | 和 kernel 對 RCC 的 read-modify-write 會互相蓋掉，只適合實驗 |
 

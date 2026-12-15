@@ -1,0 +1,102 @@
+From 035e0c3468eb760e8edb3b6dbf7b87e19d1ee047 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Wed, 16 Dec 2026 01:10:19 +0800
+Subject: [PATCH 27/27] Add CONFIG_PINCTRL_STM32_NO_FUNC_NAMES to drop pin
+ function names
+
+- only the pinconf debugfs file prints the alternate-function names;
+  the device tree selects functions by number
+- a pin entry shrinks from 168 to 36 B: stm32f429_pins 28,224 -> 6,048 B,
+  xipImage 28.7 KB smaller with the strings
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ drivers/pinctrl/stm32/Kconfig         | 12 ++++++++++++
+ drivers/pinctrl/stm32/pinctrl-stm32.c |  2 +-
+ drivers/pinctrl/stm32/pinctrl-stm32.h | 18 ++++++++++++++++++
+ 3 files changed, 31 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/pinctrl/stm32/Kconfig b/drivers/pinctrl/stm32/Kconfig
+index d6a171523..1aa342525 100644
+--- a/drivers/pinctrl/stm32/Kconfig
++++ b/drivers/pinctrl/stm32/Kconfig
+@@ -10,6 +10,18 @@ config PINCTRL_STM32
+ 	select IRQ_DOMAIN_HIERARCHY
+ 	select MFD_SYSCON
+ 
++config PINCTRL_STM32_NO_FUNC_NAMES
++	bool "Leave out the names of STM32 pin alternate functions" if EXPERT
++	depends on PINCTRL_STM32
++	help
++	  The pin tables name every alternate function of every pin. Only
++	  the pinconf debugfs file prints the names; the device tree selects
++	  functions by number. Say Y to drop the names and shrink each pin
++	  entry from 168 to 36 bytes: about 28 KB less on the STM32F429
++	  (22 KB of table, the rest strings).
++
++	  If unsure, say N.
++
+ config PINCTRL_STM32F429
+ 	bool "STMicroelectronics STM32F429 pin control" if COMPILE_TEST && !MACH_STM32F429
+ 	depends on OF && HAS_IOMEM
+diff --git a/drivers/pinctrl/stm32/pinctrl-stm32.c b/drivers/pinctrl/stm32/pinctrl-stm32.c
+index 04fafee0a..59d612052 100644
+--- a/drivers/pinctrl/stm32/pinctrl-stm32.c
++++ b/drivers/pinctrl/stm32/pinctrl-stm32.c
+@@ -1574,7 +1574,7 @@ static void stm32_pconf_dbg_show(struct pinctrl_dev *pctldev,
+ 			return;
+ 
+ 		seq_printf(s, "%d (%s) - %s - %s - %s %s", alt,
+-			   pin_desc->functions[alt + 1].name,
++			   stm32_func_name(&pin_desc->functions[alt + 1]),
+ 			   drive ? "open drain" : "push pull",
+ 			   biasing[bias],
+ 			   speeds[speed], "speed");
+diff --git a/drivers/pinctrl/stm32/pinctrl-stm32.h b/drivers/pinctrl/stm32/pinctrl-stm32.h
+index d17cbdbba..b3b5bdde6 100644
+--- a/drivers/pinctrl/stm32/pinctrl-stm32.h
++++ b/drivers/pinctrl/stm32/pinctrl-stm32.h
+@@ -30,10 +30,21 @@
+ #define STM32MP_PKG_AL		BIT(11)
+ 
+ struct stm32_desc_function {
++#ifndef CONFIG_PINCTRL_STM32_NO_FUNC_NAMES
+ 	const char *name;
++#endif
+ 	const unsigned char num;
+ };
+ 
++static inline const char *stm32_func_name(const struct stm32_desc_function *f)
++{
++#ifdef CONFIG_PINCTRL_STM32_NO_FUNC_NAMES
++	return "";
++#else
++	return f->name;
++#endif
++}
++
+ struct stm32_desc_pin {
+ 	struct pinctrl_pin_desc pin;
+ 	const struct stm32_desc_function functions[STM32_CONFIG_NUM];
+@@ -54,11 +65,18 @@ struct stm32_desc_pin {
+ 		.functions = {	\
+ 			__VA_ARGS__},			\
+ 	}
++#ifdef CONFIG_PINCTRL_STM32_NO_FUNC_NAMES
++#define STM32_FUNCTION(_num, _name)		\
++	[_num] = {						\
++		.num = _num,					\
++	}
++#else
+ #define STM32_FUNCTION(_num, _name)		\
+ 	[_num] = {						\
+ 		.num = _num,					\
+ 		.name = _name,					\
+ 	}
++#endif
+ 
+ struct stm32_pinctrl_match_data {
+ 	const struct stm32_desc_pin *pins;
+-- 
+2.47.3
+

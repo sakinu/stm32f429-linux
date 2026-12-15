@@ -24,7 +24,8 @@
 | Music 播放畫面 | 每秒更新一次（進度與時間） | `037d3f1` |
 | LVGL heap：在桌面 / 峰值 | 約 143–149 KB / 235 KB（池 384 KB，mmap 在 SDRAM bank 2；字型快取占約 34 KB；X-Large 約 170 KB）。桌面快照與相片檢視的解碼圖在 heap 外的 3 × 128 KB 大緩衝區 | `926f0f8` |
 | lvglsim 主迴圈 stack（CCM） | 最深約 10.2 KB／32 KB（`tools/ccm/stack.py`） | `b641b05` |
-| 系統 MemFree：開機 / 桌面 / DOOM 執行中 / DOOM 結束後 | 4,300–4,336 / 2,676–2,708 / 468–576 / 3,308–3,324 kB（`0030` 前 DOOM 結束後 3,220–3,292；`0029` 前桌面 1,764–1,768；`0028` 前 DOOM 結束後 1,460–1,564）。DOOM 結束後 page cache（不含 DRM）11–15 頁（`0030` 前 26–32 頁，其中 15 頁是 buffer_head LRU 留住的 WAD indirect block）；最大連續空閒 512 KB–1 MB，6 次都沒有配置失敗（`0030` 前 6 次裡 5 次 256 KB、1 次 512 KB，1 次 order-7 配置失敗）。DOOM 執行中最大連續空閒 256 KB | cellphone `0030` |
+| 系統 MemFree：開機 / 桌面 / DOOM 執行中 / DOOM 結束後 | 4,416–4,420 / 2,812–2,816 / 488–516 / 3,408–3,432 kB（kernel 縮小前 4,300–4,336 / 2,676–2,708 / 468–576 / 3,308–3,324；`0029` 前桌面 1,764–1,768；`0028` 前 DOOM 結束後 1,460–1,564）。DOOM 結束後 page cache（不含 DRM）11–15 頁（`0030` 前 26–32 頁，其中 15 頁是 buffer_head LRU 留住的 WAD indirect block）；最大連續空閒 1 MB，3 次都沒有配置失敗（kernel 縮小前 512 KB–1 MB；`0030` 前 6 次裡 5 次 256 KB、1 次 order-7 配置失敗）。DOOM 執行中最大連續空閒 256 KB | linux `0027` |
+| kernel 大小 | xipImage 1,263,934 B，flash 剩約 188 KB（縮小前 1,453,719 B、約 2.4 KB） | linux `0027` |
 | 換文字大小（從按下算，含下拉選單收起） | 切回 Normal 0.94–1.00、Small 1.00–1.05、Large 0.96–1.02、X-Large 1.01–1.06 s（基準 1.30–1.34 / 1.38–1.41 / 1.33–1.36 / 1.36 s）。結果裡的 `CLOCK` 是狀態列時鐘的翻頁，不算 | `b641b05` |
 | `lvglsim` text 大小 | 706,490 B；bss 5.2 KB | `b641b05` |
 | DOOM timedemo（tic 70→245） | 12.35 fps（stack 也放 CCM 前 11.34，`colormaps` 放 CCM 前 10.47 fps） | doomgeneric `0010` |

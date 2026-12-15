@@ -20,7 +20,7 @@
 | tslib | `cellphone/tslib/` | clone | 無 patch，只供建置連結 |
 | buildroot | `buildroot-2026.02/` | tar.xz，**非 git** | `patches/buildroot/` |
 
-主 repo 追蹤 86 個 patch 檔：`patches/linux/` 23、`patches/musl/` 20、
+主 repo 追蹤 90 個 patch 檔：`patches/linux/` 27、`patches/musl/` 20、
 `patches/buildroot/` 11、`patches/afboot-stm32/` 1、`cellphone/` 31。`doomgeneric/*.patch` 不在主 repo 裡，它們
 屬於那個獨立 repo。
 
@@ -28,7 +28,7 @@
 
 同樣叫 `.patch`，產生來源其實有五種，header 一看就能分辨。
 
-### 1. `patches/linux/`（23 個）— `git format-patch`
+### 1. `patches/linux/`（27 個）— `git format-patch`
 
 ```
 From d551f723ce0666d368d5d8faa5c326cc018b2bd7 Mon Sep 17 00:00:00 2001
@@ -41,6 +41,7 @@ Subject: [PATCH 19/20] Add time no set wallclock
 完整序列，用 `git format-patch` 匯出。前 20 個是一次性產生的整串；`0021`（SDIO TX FIFO 修正）之後是接續編號加上去的：
 `0022` 把 SDIO 時脈記成 12 MHz（燒在板上的 kernel 從 2026-09-19 起就是 12 MHz，但只改在 buildroot 的樹裡），
 `0023` 讓 CCM 的時脈開機後保持開著（見 `Hardware.md`「CCM 的用法規劃」）。
+`0024`–`0027` 縮小 kernel：`0024` 讓 mmci 從 DT 的 `voltage-ranges` 取得 SD 卡電壓（3.3 V），才能關掉 `CONFIG_REGULATOR`；`0025` 新增 `CONFIG_DRM_NO_EDID`（固定面板用不到 EDID）；`0026` 讓 pinctrl 直接用 const 的腳位表，不再在 RAM 複製一份（F429 上 32 KB）；`0027` 新增 `CONFIG_PINCTRL_STM32_NO_FUNC_NAMES`（拿掉只有 debugfs 會印的替代功能名稱）。
 
 新增 kernel patch 的做法：解開 `dl/linux/linux-7.0.tar.xz`，依序套上 `patches/linux/`，`git init` 後提交成基準，
 改完 `git commit -s`，再 `git format-patch --start-number N`。新 patch 也要複製到
@@ -86,8 +87,8 @@ cortexm-linux 搬過來的，不是本專案產生的。
   `[`／`test`、`zcat` 會讓板子 panic 或卡死。
 - `0026`：`clone` 把函式描述子當成程式碼位址跳過去。`posix_spawn()`、`system()`、`popen()` 都會當掉。
 
-`0027` 讓 musl 一律先試 time64 的 syscall。kernel 沒開 `CONFIG_COMPAT_32BIT_TIME`（kernel 的 flash 區只剩約
-2.4 KB，放不下那些 syscall），所以舊的 32-bit time syscall 都回 ENOSYS；musl 原本在數值放得進 32 位元時只呼叫舊的，
+`0027` 讓 musl 一律先試 time64 的 syscall。kernel 沒開 `CONFIG_COMPAT_32BIT_TIME`（當時 kernel 的 flash 區只剩約
+2.4 KB，放不下那些 syscall；`0024`–`0027` 與 config 縮減後剩約 188 KB），所以舊的 32-bit time syscall 都回 ENOSYS；musl 原本在數值放得進 32 位元時只呼叫舊的，
 結果 `usleep`、`nanosleep`、`busybox sleep`、`pselect`、`ppoll`、`clock_getres` 都立刻失敗，lvglsim 的主迴圈也因此
 一直空轉、CPU 100%。
 

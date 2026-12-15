@@ -1,0 +1,125 @@
+From 84f61903c66598c5c2d6906f26eb26ccef56d1ec Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Wed, 16 Dec 2026 00:55:23 +0800
+Subject: [PATCH 25/27] Add CONFIG_DRM_NO_EDID to leave out EDID parsing
+
+- the disco's ILI9341 panel reports its mode through the panel driver;
+  EDID, CEA and DMT parsing and their mode tables (45 KB) are never used
+- drm_edid_none.c keeps the six entry points the DRM core still calls
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ drivers/gpu/drm/Kconfig         | 11 +++++++
+ drivers/gpu/drm/Makefile        |  6 +++-
+ drivers/gpu/drm/drm_edid_none.c | 53 +++++++++++++++++++++++++++++++++
+ 3 files changed, 69 insertions(+), 1 deletion(-)
+ create mode 100644 drivers/gpu/drm/drm_edid_none.c
+
+diff --git a/drivers/gpu/drm/Kconfig b/drivers/gpu/drm/Kconfig
+index d3d52310c..0ffbdee2b 100644
+--- a/drivers/gpu/drm/Kconfig
++++ b/drivers/gpu/drm/Kconfig
+@@ -171,6 +171,17 @@ config DRM_CLIENT
+ 
+ source "drivers/gpu/drm/clients/Kconfig"
+ 
++config DRM_NO_EDID
++	bool "Leave out EDID parsing (fixed panels only)" if EXPERT
++	depends on DRM && !DRM_LOAD_EDID_FIRMWARE
++	help
++	  Build DRM without EDID, CEA and DMT mode parsing (drm_edid.c and
++	  its mode tables). Only for systems whose displays report their
++	  modes through a panel driver, never through EDID: connectors that
++	  read EDID get no modes. Saves about 45 KB.
++
++	  If unsure, say N.
++
+ config DRM_LOAD_EDID_FIRMWARE
+ 	bool "Allow to specify an EDID data set instead of probing for it"
+ 	depends on DRM
+diff --git a/drivers/gpu/drm/Makefile b/drivers/gpu/drm/Makefile
+index ec2c5ff82..8d86c0ad6 100644
+--- a/drivers/gpu/drm/Makefile
++++ b/drivers/gpu/drm/Makefile
+@@ -46,7 +46,6 @@ drm-y := \
+ 	drm_displayid.o \
+ 	drm_drv.o \
+ 	drm_dumb_buffers.o \
+-	drm_edid.o \
+ 	drm_eld.o \
+ 	drm_encoder.o \
+ 	drm_file.o \
+@@ -86,6 +85,11 @@ drm-$(CONFIG_PCI) += drm_pci.o
+ drm-$(CONFIG_DEBUG_FS) += \
+ 	drm_debugfs.o \
+ 	drm_debugfs_crc.o
++ifdef CONFIG_DRM_NO_EDID
++drm-y += drm_edid_none.o
++else
++drm-y += drm_edid.o
++endif
+ drm-$(CONFIG_DRM_LOAD_EDID_FIRMWARE) += drm_edid_load.o
+ drm-$(CONFIG_DRM_PRIVACY_SCREEN) += \
+ 	drm_privacy_screen.o \
+diff --git a/drivers/gpu/drm/drm_edid_none.c b/drivers/gpu/drm/drm_edid_none.c
+new file mode 100644
+index 000000000..e01d190eb
+--- /dev/null
++++ b/drivers/gpu/drm/drm_edid_none.c
+@@ -0,0 +1,53 @@
++// SPDX-License-Identifier: MIT
++/*
++ * CONFIG_DRM_NO_EDID: the few drm_edid.c entry points the DRM core calls,
++ * for systems whose displays never provide EDID (fixed panels).
++ */
++
++#include <drm/drm_connector.h>
++#include <drm/drm_edid.h>
++#include <drm/drm_modes.h>
++
++#include "drm_crtc_internal.h"
++
++u8 drm_match_cea_mode(const struct drm_display_mode *to_match)
++{
++	return 0;
++}
++EXPORT_SYMBOL(drm_match_cea_mode);
++
++int drm_add_modes_noedid(struct drm_connector *connector,
++			 unsigned int hdisplay, unsigned int vdisplay)
++{
++	return 0;
++}
++EXPORT_SYMBOL(drm_add_modes_noedid);
++
++void drm_mode_fixup_1366x768(struct drm_display_mode *mode)
++{
++	if (mode->hdisplay == 1368 && mode->vdisplay == 768) {
++		mode->hdisplay = 1366;
++		mode->hsync_start--;
++		mode->hsync_end--;
++		drm_mode_set_name(mode);
++	}
++}
++
++int drm_edid_override_connector_update(struct drm_connector *connector)
++{
++	return 0;
++}
++EXPORT_SYMBOL(drm_edid_override_connector_update);
++
++ssize_t drm_edid_connector_property_show(struct drm_connector *connector,
++					 char *buf, loff_t off, size_t count)
++{
++	return 0;
++}
++
++int drm_connector_update_edid_property(struct drm_connector *connector,
++				       const struct edid *edid)
++{
++	return 0;
++}
++EXPORT_SYMBOL(drm_connector_update_edid_property);
+-- 
+2.47.3
+

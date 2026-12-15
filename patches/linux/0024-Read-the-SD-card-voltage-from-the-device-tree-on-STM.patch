@@ -1,0 +1,50 @@
+From 7b82f4d89a254ef3007777f215728425111a585c Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Wed, 16 Dec 2026 00:50:29 +0800
+Subject: [PATCH 24/27] Read the SD card voltage from the device tree on
+ STM32F429-disco
+
+- without CONFIG_REGULATOR, mmci had no OCR mask (vmmc missing,
+  plat->ocr_mask 0 under DT) and the SD card never came up
+- mmci parses voltage-ranges; the disco's SD slot is fixed at 3.3 V
+- lets the kernel drop the regulator framework
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ arch/arm/boot/dts/st/stm32f429-disco.dts | 1 +
+ drivers/mmc/host/mmci.c                  | 7 +++++++
+ 2 files changed, 8 insertions(+)
+
+diff --git a/arch/arm/boot/dts/st/stm32f429-disco.dts b/arch/arm/boot/dts/st/stm32f429-disco.dts
+index af31c7ace..1a38bbee6 100644
+--- a/arch/arm/boot/dts/st/stm32f429-disco.dts
++++ b/arch/arm/boot/dts/st/stm32f429-disco.dts
+@@ -144,6 +144,7 @@ &sdio {
+ 	max-frequency = <12000000>;
+ 	broken-cd;
+ 	vmmc-supply = <&v3v3>;
++	voltage-ranges = <3300 3300>;
+ };
+ 
+ &crc {
+diff --git a/drivers/mmc/host/mmci.c b/drivers/mmc/host/mmci.c
+index 7b7623509..202faa1a3 100644
+--- a/drivers/mmc/host/mmci.c
++++ b/drivers/mmc/host/mmci.c
+@@ -2257,6 +2257,13 @@ static int mmci_probe(struct amba_device *dev,
+ 	if (ret)
+ 		return ret;
+ 
++	/* OCR mask for a fixed supply, when there is no vmmc regulator */
++	if (np) {
++		ret = mmc_of_parse_voltage(mmc, &plat->ocr_mask);
++		if (ret < 0)
++			return ret;
++	}
++
+ 	/*
+ 	 * Some variant (STM32) doesn't have opendrain bit, nevertheless
+ 	 * pins can be set accordingly using pinctrl
+-- 
+2.47.3
+
