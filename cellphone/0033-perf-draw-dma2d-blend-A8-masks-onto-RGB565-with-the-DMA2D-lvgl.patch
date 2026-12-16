@@ -1,0 +1,142 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Wed, 16 Dec 2026 19:36:46 +0800
+Subject: [PATCH] perf(draw/dma2d): blend A8 masks onto RGB565 with the DMA2D
+
+- the SW renderer's masked fill (glyphs from the font cache) is one
+  DMA2D transfer instead of a CPU loop; masks in the CCM stay on the CPU
+- Music list 9.31 -> 10.96 fps on the STM32F429, pixels within 1 LSB
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ src/draw/dma2d/lv_draw_dma2d_mask.c           | 102 ++++++++++++++++++
+ .../sw/blend/lv_draw_sw_blend_to_rgb565.c     |   7 ++
+ 2 files changed, 109 insertions(+)
+ create mode 100644 src/draw/dma2d/lv_draw_dma2d_mask.c
+
+diff --git a/src/draw/dma2d/lv_draw_dma2d_mask.c b/src/draw/dma2d/lv_draw_dma2d_mask.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..05a19f2d74eed13815909cf959e13250464cf911
+--- /dev/null
++++ b/src/draw/dma2d/lv_draw_dma2d_mask.c
+@@ -0,0 +1,102 @@
++/**
++ * @file lv_draw_dma2d_mask.c
++ *
++ * A color through an A8 mask onto RGB565 in one DMA2D transfer, for the SW
++ * renderer's masked fill (glyphs: the mask is the glyph bitmap from the font
++ * cache, so no copy is made).
++ */
++
++/*********************
++ *      INCLUDES
++ *********************/
++
++#include "lv_draw_dma2d_private.h"
++#if LV_USE_DRAW_DMA2D
++
++#include "../sw/blend/lv_draw_sw_blend_private.h"
++
++/*********************
++ *      DEFINES
++ *********************/
++
++/* The CCM data RAM of the STM32F4 is reachable by the CPU only */
++#if defined(STM32F4)
++    #define NOT_FOR_DMA2D(p) ((uintptr_t)(p) - 0x10000000u < 0x10000u)
++#else
++    #define NOT_FOR_DMA2D(p) false
++#endif
++
++#define DMA2D_ERROR_FLAGS (DMA2D_ISR_TEIF | DMA2D_ISR_CEIF)
++
++/**********************
++ *   GLOBAL FUNCTIONS
++ **********************/
++
++lv_result_t lv_draw_dma2d_blend_color_mask_to_rgb565(lv_draw_sw_blend_fill_dsc_t * dsc)
++{
++    if(NOT_FOR_DMA2D(dsc->dest_buf) || NOT_FOR_DMA2D(dsc->mask_buf)) return LV_RESULT_INVALID;
++
++    uint32_t w = dsc->dest_w;
++    uint32_t h = dsc->dest_h;
++    uint32_t dest_offset = dsc->dest_stride / 2 - w;
++
++#if LV_DRAW_DMA2D_CACHE
++    lv_draw_dma2d_cache_area_t dest_area = {
++        .first_byte = dsc->dest_buf,
++        .width_bytes = w * 2,
++        .height = h,
++        .stride = dsc->dest_stride
++    };
++    lv_draw_dma2d_cache_area_t mask_area = {
++        .first_byte = dsc->mask_buf,
++        .width_bytes = w,
++        .height = h,
++        .stride = dsc->mask_stride
++    };
++    lv_draw_dma2d_clean_cache(&dest_area);
++    lv_draw_dma2d_clean_cache(&mask_area);
++#endif
++
++    lv_draw_dma2d_configuration_t conf = {
++        .mode = LV_DRAW_DMA2D_MODE_MEMORY_TO_MEMORY_WITH_BLENDING,
++        .w = w,
++        .h = h,
++
++        .output_address = dsc->dest_buf,
++        .output_offset = dest_offset,
++        .output_cf = LV_DRAW_DMA2D_OUTPUT_CF_RGB565,
++
++        /* the mask's values are the alpha of a fixed color */
++        .fg_address = dsc->mask_buf,
++        .fg_offset = dsc->mask_stride - w,
++        .fg_cf = LV_DRAW_DMA2D_FGBG_CF_A8,
++        .fg_color = lv_color_to_u32(dsc->color) & 0xffffff,
++        .fg_alpha_mode = dsc->opa >= LV_OPA_MAX ? LV_DRAW_DMA2D_ALPHA_MODE_NO_MODIFY_IMAGE_ALPHA_CHANNEL
++        : LV_DRAW_DMA2D_ALPHA_MODE_MULTIPLY_IMAGE_ALPHA_CHANNEL,
++        .fg_alpha = dsc->opa,
++
++        .bg_address = dsc->dest_buf,
++        .bg_offset = dest_offset,
++        .bg_cf = LV_DRAW_DMA2D_FGBG_CF_RGB565,
++        .bg_alpha_mode = LV_DRAW_DMA2D_ALPHA_MODE_NO_MODIFY_IMAGE_ALPHA_CHANNEL,
++        .bg_alpha = 0xff
++    };
++
++    /* The DMA2D draw unit doesn't wait for its transfers: one may still run */
++    while(DMA2D->CR & DMA2D_CR_START) {}
++    lv_draw_dma2d_configure_and_start_transfer(&conf);
++    while(DMA2D->CR & DMA2D_CR_START) {}
++
++    uint32_t err = DMA2D->ISR & DMA2D_ERROR_FLAGS;
++    if(err) {
++        DMA2D->IFCR = err;
++        return LV_RESULT_INVALID;   /* the CPU blends it instead */
++    }
++
++#if LV_DRAW_DMA2D_CACHE
++    lv_draw_dma2d_invalidate_cache(&dest_area);
++#endif
++    return LV_RESULT_OK;
++}
++
++#endif /*LV_USE_DRAW_DMA2D*/
+diff --git a/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c b/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
+index cae184251ae8ed6d0194beb6677b11fb7be348f1..900d7478ad30cb66ff12bd61e18087f16e2be6c8 100644
+--- a/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
++++ b/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
+@@ -94,6 +94,13 @@ static inline void * /* LV_ATTRIBUTE_FAST_MEM */ drawbuf_next_row(const void * b
+     #define LV_DRAW_SW_COLOR_BLEND_TO_RGB565_WITH_OPA(...)                  LV_RESULT_INVALID
+ #endif
+ 
++#if LV_USE_DRAW_DMA2D && !defined(LV_DRAW_SW_COLOR_BLEND_TO_RGB565_WITH_MASK)
++    /* A glyph from the font cache is blended in one DMA2D transfer */
++    lv_result_t lv_draw_dma2d_blend_color_mask_to_rgb565(lv_draw_sw_blend_fill_dsc_t * dsc);
++    #define LV_DRAW_SW_COLOR_BLEND_TO_RGB565_WITH_MASK(dsc)   lv_draw_dma2d_blend_color_mask_to_rgb565(dsc)
++    #define LV_DRAW_SW_COLOR_BLEND_TO_RGB565_MIX_MASK_OPA(dsc) lv_draw_dma2d_blend_color_mask_to_rgb565(dsc)
++#endif
++
+ #ifndef LV_DRAW_SW_COLOR_BLEND_TO_RGB565_WITH_MASK
+     #define LV_DRAW_SW_COLOR_BLEND_TO_RGB565_WITH_MASK(...)                 LV_RESULT_INVALID
+ #endif

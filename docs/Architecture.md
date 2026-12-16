@@ -138,8 +138,8 @@ STM32F427xx 也有）這兩顆圖形相關硬體週邊（詳見 `datasheet/DS_st
 ## cellphone App 架構
 
 `cellphone/` 本身**不是**這個 repo 直接維護原始碼，而是每次「完整建置」時去
-clone 作者自己 fork 的 `lv_port_linux`（`cellphone` 分支）、再用 `git am` 依序疊上 28 個
-patch（lvgl 20 個、port 8 個，各是一個 commit）：
+clone 作者自己 fork 的 `lv_port_linux`（`cellphone` 分支）、再用 `git am` 依序疊上 35 個
+patch（lvgl 24 個、port 11 個，各是一個 commit）：
 
 | Patch | 內容 |
 |---|---|
@@ -174,6 +174,8 @@ patch（lvgl 20 個、port 8 個，各是一個 commit）：
 | `0030` (lvgl) | DOOM 結束後也對 `/dev/mmcblk0p1` `posix_fadvise(DONTNEED)`，丟掉 WAD 的 indirect block 等 ext2 metadata（約 15 頁）。這些頁被 kernel 最近 16 個 buffer_head 的 LRU 引用著，要 linux `0028` 才丟得掉 |
 | `0031` (port) | 連結時 `-z stack-size=8192`：主迴圈跑在 CCM 的 stack 上，kernel 在 exec 時配置的 SDRAM stack 只放參數、環境變數與啟動程式碼（用到約 3.3 KB），改成 kernel 的最小值 8 KB，省 24 KB |
 | `0032` (port) | 向量字型的字形尺寸快取（L1）從 8 組改成 LVGL 預設的 64 組（128 筆、6.4 KB）：Music 清單的查詢失誤 43% → 3.7% |
+| `0033` (lvgl) | 軟體繪圖把顏色透過 A8 遮罩混到 RGB565 時（主要是字：遮罩就是字型快取裡的點陣），改用一次 DMA2D 傳輸（`src/draw/dma2d/lv_draw_dma2d_mask.c`）。遮罩或畫面在 CCM 時仍用 CPU |
+| `0034` (lvgl) | 軟體繪圖的單色填滿（≥ 64 px）也交給 DMA2D；啟動後不等完成，在下一次傳輸、CPU 混色、繪圖任務結束、釋放 draw buffer 前才等（`lv_draw_dma2d_sw_wait()`）。字型快取的點陣不會變，不必等；其他遮罩是逐列重算的暫存區，仍等傳完 |
 
 計時／診斷用的程式不在這個系列裡，放在主 repo 的 `profiling` 分支
 （`cellphone/profiling/`，用 `profiling.sh apply|remove` 套用或移除）。

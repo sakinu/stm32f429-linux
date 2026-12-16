@@ -58,7 +58,7 @@ DMA1 的 peripheral port 不經過 bus matrix，直接接到 APB1 bridge。所�
 |---|---|
 | CPU S-bus | 抓 user program 的指令（lvglsim、DOOM 不在 SRAM 的部分），以及 heap、stack 的讀寫 |
 | LTDC | 依 pixel clock 持續讀 framebuffer，晚到就 underrun |
-| DMA2D | LVGL 的填色、合成 |
+| DMA2D | LVGL 的填色、合成，以及軟體繪圖的字形混色與單色填滿（cellphone `0033`、`0034`） |
 | DMA2（SDIO） | SD 卡讀寫的資料 buffer 也在 SDRAM |
 
 這四個 master 在同一個 slave 上 round-robin，而 SDRAM 本身延遲高。這是 user program 慢的

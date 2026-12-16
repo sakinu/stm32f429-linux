@@ -1,0 +1,343 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Wed, 16 Dec 2026 20:38:17 +0800
+Subject: [PATCH] perf(draw/dma2d): fill RGB565 with the DMA2D, don't wait for
+ transfers
+
+- SW color fills of 64+ px: register-to-memory, or A8 with replaced alpha
+- a transfer is waited for before the next one, a CPU blend, the end of
+  the SW task and freeing a draw buffer; glyph masks from the font cache
+  aren't waited for, other masks are rewritten at once so they are
+- Music list 10.90 -> 11.30 fps
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ src/draw/dma2d/lv_draw_dma2d.h                |  14 +++
+ src/draw/dma2d/lv_draw_dma2d_mask.c           | 119 ++++++++++++++++--
+ src/draw/lv_draw_buf.c                        |   5 +
+ src/draw/sw/blend/lv_draw_sw_blend.c          |   6 +
+ .../sw/blend/lv_draw_sw_blend_to_rgb565.c     |   5 +-
+ src/draw/sw/lv_draw_sw.c                      |   5 +
+ src/draw/sw/lv_draw_sw_letter.c               |  18 ++-
+ 7 files changed, 157 insertions(+), 15 deletions(-)
+
+diff --git a/src/draw/dma2d/lv_draw_dma2d.h b/src/draw/dma2d/lv_draw_dma2d.h
+index 984de43f83e6bdcb64b3a2d9d23ea53d6467aa29..b54d396bcf00bb4a145c327900133d84a67ffef6 100644
+--- a/src/draw/dma2d/lv_draw_dma2d.h
++++ b/src/draw/dma2d/lv_draw_dma2d.h
+@@ -32,6 +32,20 @@ extern "C" {
+ void lv_draw_dma2d_init(void);
+ void lv_draw_dma2d_deinit(void);
+ 
++/**
++ * Wait for a DMA2D transfer the SW renderer started and did not wait for
++ * (masked and plain fills of RGB565). Call it before the CPU touches pixels
++ * the transfer may write, or frees a buffer it may read.
++ */
++void lv_draw_dma2d_sw_wait(void);
++
++/**
++ * Set while the SW renderer blends a mask that stays as it is after the blend
++ * (a glyph bitmap held by the font cache), so its transfer needn't be waited
++ * for. Other masks are rewritten for the next line right away.
++ */
++extern bool lv_draw_dma2d_sw_mask_kept;
++
+ #if LV_USE_DRAW_DMA2D_INTERRUPT
+ void lv_draw_dma2d_transfer_complete_interrupt_handler(void);
+ #endif
+diff --git a/src/draw/dma2d/lv_draw_dma2d_mask.c b/src/draw/dma2d/lv_draw_dma2d_mask.c
+index 05a19f2d74eed13815909cf959e13250464cf911..79783a735bab1dd3da91bedae3f180669fc74daa 100644
+--- a/src/draw/dma2d/lv_draw_dma2d_mask.c
++++ b/src/draw/dma2d/lv_draw_dma2d_mask.c
+@@ -1,9 +1,13 @@
+ /**
+  * @file lv_draw_dma2d_mask.c
+  *
+- * A color through an A8 mask onto RGB565 in one DMA2D transfer, for the SW
+- * renderer's masked fill (glyphs: the mask is the glyph bitmap from the font
+- * cache, so no copy is made).
++ * The SW renderer's color fills of RGB565 in one DMA2D transfer each: through
++ * an A8 mask (glyphs: the mask is the glyph bitmap from the font cache, so no
++ * copy is made), with opacity, or opaque.
++ *
++ * A transfer is started and not waited for, so the CPU goes on to the next
++ * glyph meanwhile. lv_draw_dma2d_sw_wait() is called before the CPU blends,
++ * before a SW draw task is marked finished and before a draw buffer is freed.
+  */
+ 
+ /*********************
+@@ -13,6 +17,7 @@
+ #include "lv_draw_dma2d_private.h"
+ #if LV_USE_DRAW_DMA2D
+ 
++#include "lv_draw_dma2d.h"
+ #include "../sw/blend/lv_draw_sw_blend_private.h"
+ 
+ /*********************
+@@ -28,6 +33,21 @@
+ 
+ #define DMA2D_ERROR_FLAGS (DMA2D_ISR_TEIF | DMA2D_ISR_CEIF)
+ 
++/* Below this many pixels a plain fill is cheaper on the CPU than setting up a transfer */
++#define FILL_MIN_PX 64
++
++/**********************
++ *  STATIC PROTOTYPES
++ **********************/
++
++static lv_result_t start(const lv_draw_dma2d_configuration_t * conf);
++
++/**********************
++ *  GLOBAL VARIABLES
++ **********************/
++
++bool lv_draw_dma2d_sw_mask_kept;
++
+ /**********************
+  *   GLOBAL FUNCTIONS
+  **********************/
+@@ -82,20 +102,95 @@ lv_result_t lv_draw_dma2d_blend_color_mask_to_rgb565(lv_draw_sw_blend_fill_dsc_t
+         .bg_alpha = 0xff
+     };
+ 
+-    /* The DMA2D draw unit doesn't wait for its transfers: one may still run */
+-    while(DMA2D->CR & DMA2D_CR_START) {}
+-    lv_draw_dma2d_configure_and_start_transfer(&conf);
+-    while(DMA2D->CR & DMA2D_CR_START) {}
++    lv_result_t res = start(&conf);
++    if(res == LV_RESULT_OK && !lv_draw_dma2d_sw_mask_kept) lv_draw_dma2d_sw_wait();
++#if LV_DRAW_DMA2D_CACHE
++    if(res == LV_RESULT_OK) {
++        lv_draw_dma2d_sw_wait();
++        lv_draw_dma2d_invalidate_cache(&dest_area);
++    }
++#endif
++    return res;
++}
+ 
+-    uint32_t err = DMA2D->ISR & DMA2D_ERROR_FLAGS;
+-    if(err) {
+-        DMA2D->IFCR = err;
+-        return LV_RESULT_INVALID;   /* the CPU blends it instead */
++lv_result_t lv_draw_dma2d_blend_color_to_rgb565(lv_draw_sw_blend_fill_dsc_t * dsc)
++{
++    uint32_t w = dsc->dest_w;
++    uint32_t h = dsc->dest_h;
++    if(w * h < FILL_MIN_PX || NOT_FOR_DMA2D(dsc->dest_buf)) return LV_RESULT_INVALID;
++
++    uint32_t dest_offset = dsc->dest_stride / 2 - w;
++#if LV_DRAW_DMA2D_CACHE
++    lv_draw_dma2d_cache_area_t dest_area = {
++        .first_byte = dsc->dest_buf,
++        .width_bytes = w * 2,
++        .height = h,
++        .stride = dsc->dest_stride
++    };
++    lv_draw_dma2d_clean_cache(&dest_area);
++#endif
++
++    lv_draw_dma2d_configuration_t conf = {
++        .w = w,
++        .h = h,
++        .output_address = dsc->dest_buf,
++        .output_offset = dest_offset,
++        .output_cf = LV_DRAW_DMA2D_OUTPUT_CF_RGB565,
++    };
++    if(dsc->opa >= LV_OPA_MAX) {
++        conf.mode = LV_DRAW_DMA2D_MODE_REGISTER_TO_MEMORY;
++        conf.reg_to_mem_mode_color = lv_color_to_u16(dsc->color);
++    }
++    else {
++        /* as lv_draw_dma2d_fill(): the A8 foreground is read from the
++         * destination, but its alpha is replaced by opa */
++        conf.mode = LV_DRAW_DMA2D_MODE_MEMORY_TO_MEMORY_WITH_BLENDING;
++        conf.fg_address = dsc->dest_buf;
++        conf.fg_offset = dest_offset;
++        conf.fg_cf = LV_DRAW_DMA2D_FGBG_CF_A8;
++        conf.fg_color = lv_color_to_u32(dsc->color) & 0xffffff;
++        conf.fg_alpha_mode = LV_DRAW_DMA2D_ALPHA_MODE_REPLACE_ALPHA_CHANNEL;
++        conf.fg_alpha = dsc->opa;
++        conf.bg_address = dsc->dest_buf;
++        conf.bg_offset = dest_offset;
++        conf.bg_cf = LV_DRAW_DMA2D_FGBG_CF_RGB565;
++        conf.bg_alpha_mode = LV_DRAW_DMA2D_ALPHA_MODE_NO_MODIFY_IMAGE_ALPHA_CHANNEL;
++        conf.bg_alpha = 0xff;
+     }
+ 
++    lv_result_t res = start(&conf);
+ #if LV_DRAW_DMA2D_CACHE
+-    lv_draw_dma2d_invalidate_cache(&dest_area);
++    if(res == LV_RESULT_OK) {
++        lv_draw_dma2d_sw_wait();
++        lv_draw_dma2d_invalidate_cache(&dest_area);
++    }
+ #endif
++    return res;
++}
++
++void lv_draw_dma2d_sw_wait(void)
++{
++    while(DMA2D->CR & DMA2D_CR_START) {}
++}
++
++/**********************
++ *   STATIC FUNCTIONS
++ **********************/
++
++static lv_result_t start(const lv_draw_dma2d_configuration_t * conf)
++{
++    /* the previous transfer: ours, or one of the DMA2D draw unit, which doesn't wait either */
++    lv_draw_dma2d_sw_wait();
++    uint32_t err = DMA2D->ISR & DMA2D_ERROR_FLAGS;
++    if(err) DMA2D->IFCR = err;
++
++    lv_draw_dma2d_configure_and_start_transfer(conf);
++
++    /* a configuration error is flagged at once and nothing is written */
++    if(DMA2D->ISR & DMA2D_ISR_CEIF) {
++        DMA2D->IFCR = DMA2D_ISR_CEIF;
++        return LV_RESULT_INVALID;   /* the CPU fills it instead */
++    }
+     return LV_RESULT_OK;
+ }
+ 
+diff --git a/src/draw/lv_draw_buf.c b/src/draw/lv_draw_buf.c
+index ecdc04fbc8a797087b503766f07d91ded750a41f..02bddaed333e5332a5917d706de4117c08c0aa18 100644
+--- a/src/draw/lv_draw_buf.c
++++ b/src/draw/lv_draw_buf.c
+@@ -10,6 +10,7 @@
+ #include "../core/lv_global.h"
+ #include "../misc/lv_area_private.h"
+ #include "convert/lv_draw_buf_convert.h"
++#include "dma2d/lv_draw_dma2d.h"
+ 
+ /*********************
+  *      DEFINES
+@@ -345,6 +346,10 @@ void lv_draw_buf_destroy(lv_draw_buf_t * draw_buf)
+     LV_ASSERT_NULL(draw_buf);
+     if(draw_buf == NULL) return;
+     LV_PROFILER_DRAW_BEGIN;
++#if LV_USE_DRAW_DMA2D
++    /*A DMA2D transfer may still read it (e.g. a glyph bitmap evicted from a font cache)*/
++    lv_draw_dma2d_sw_wait();
++#endif
+     if(lv_draw_buf_has_flag(draw_buf, LV_IMAGE_FLAGS_ALLOCATED)) {
+         LV_ASSERT_NULL(draw_buf->handlers);
+ 
+diff --git a/src/draw/sw/blend/lv_draw_sw_blend.c b/src/draw/sw/blend/lv_draw_sw_blend.c
+index 528141f2626c27a72af47be6173a9641e3e9de00..b9e6f7fb40300395184236cee10ba07174cd2c07 100644
+--- a/src/draw/sw/blend/lv_draw_sw_blend.c
++++ b/src/draw/sw/blend/lv_draw_sw_blend.c
+@@ -9,6 +9,7 @@
+ #include "../../../misc/lv_area_private.h"
+ #include "lv_draw_sw_blend_private.h"
+ #include "../../lv_draw_private.h"
++#include "../../dma2d/lv_draw_dma2d.h"
+ #if LV_DRAW_SW_SUPPORT_A8
+     #include "lv_draw_sw_blend_to_a8.h"
+ #endif
+@@ -78,6 +79,11 @@ void lv_draw_sw_blend(lv_draw_task_t * t, const lv_draw_sw_blend_dsc_t * blend_d
+     lv_area_t blend_area;
+     if(!lv_area_intersect(&blend_area, blend_dsc->blend_area, &t->clip_area)) return;
+ 
++#if LV_USE_DRAW_DMA2D
++    /*The CPU may write pixels a DMA2D transfer is still writing*/
++    lv_draw_dma2d_sw_wait();
++#endif
++
+     LV_PROFILER_DRAW_BEGIN;
+     lv_layer_t * layer = t->target_layer;
+     uint32_t layer_stride_byte = layer->draw_buf->header.stride;
+diff --git a/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c b/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
+index 900d7478ad30cb66ff12bd61e18087f16e2be6c8..bdcccac3312d5e57fc6f63f620af1eb5ed4de01b 100644
+--- a/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
++++ b/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
+@@ -95,10 +95,13 @@ static inline void * /* LV_ATTRIBUTE_FAST_MEM */ drawbuf_next_row(const void * b
+ #endif
+ 
+ #if LV_USE_DRAW_DMA2D && !defined(LV_DRAW_SW_COLOR_BLEND_TO_RGB565_WITH_MASK)
+-    /* A glyph from the font cache is blended in one DMA2D transfer */
++    /* Color fills, and glyphs from the font cache, are one DMA2D transfer each */
+     lv_result_t lv_draw_dma2d_blend_color_mask_to_rgb565(lv_draw_sw_blend_fill_dsc_t * dsc);
++    lv_result_t lv_draw_dma2d_blend_color_to_rgb565(lv_draw_sw_blend_fill_dsc_t * dsc);
+     #define LV_DRAW_SW_COLOR_BLEND_TO_RGB565_WITH_MASK(dsc)   lv_draw_dma2d_blend_color_mask_to_rgb565(dsc)
+     #define LV_DRAW_SW_COLOR_BLEND_TO_RGB565_MIX_MASK_OPA(dsc) lv_draw_dma2d_blend_color_mask_to_rgb565(dsc)
++    #define LV_DRAW_SW_COLOR_BLEND_TO_RGB565(dsc)              lv_draw_dma2d_blend_color_to_rgb565(dsc)
++    #define LV_DRAW_SW_COLOR_BLEND_TO_RGB565_WITH_OPA(dsc)     lv_draw_dma2d_blend_color_to_rgb565(dsc)
+ #endif
+ 
+ #ifndef LV_DRAW_SW_COLOR_BLEND_TO_RGB565_WITH_MASK
+diff --git a/src/draw/sw/lv_draw_sw.c b/src/draw/sw/lv_draw_sw.c
+index 0e6ccad508b328aa7a42897e798c0ee77f4475d3..2a63d88968b0544df3e2bbf0e86a8146c8451acf 100644
+--- a/src/draw/sw/lv_draw_sw.c
++++ b/src/draw/sw/lv_draw_sw.c
+@@ -14,6 +14,7 @@
+ #include "../../display/lv_display_private.h"
+ #include "../../core/lv_global.h"
+ #include "../../misc/lv_area_private.h"
++#include "../dma2d/lv_draw_dma2d.h"
+ 
+ #if LV_USE_VECTOR_GRAPHIC && LV_USE_THORVG
+     #if LV_USE_THORVG_EXTERNAL
+@@ -342,6 +343,10 @@ static int32_t dispatch(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
+     else {
+         execute_drawing(t);
+     }
++#if LV_USE_DRAW_DMA2D
++    /*Its last DMA2D transfer is part of the task*/
++    lv_draw_dma2d_sw_wait();
++#endif
+     draw_sw_unit->task_act->state = LV_DRAW_TASK_STATE_FINISHED;
+     draw_sw_unit->task_act = NULL;
+ 
+diff --git a/src/draw/sw/lv_draw_sw_letter.c b/src/draw/sw/lv_draw_sw_letter.c
+index 5dfeec2d706062610d47e6ca35b39912bd46d343..8f508c036357542062b77859225988b4aebadd83 100644
+--- a/src/draw/sw/lv_draw_sw_letter.c
++++ b/src/draw/sw/lv_draw_sw_letter.c
+@@ -21,6 +21,7 @@
+ #if LV_USE_DRAW_SW
+ 
+ #include "../../core/lv_refr_private.h"
++#include "../dma2d/lv_draw_dma2d.h"
+ 
+ /*********************
+  *      DEFINES
+@@ -113,6 +114,18 @@ void lv_draw_sw_label(lv_draw_task_t * t, const lv_draw_label_dsc_t * dsc, const
+  *   STATIC FUNCTIONS
+  **********************/
+ 
++static void blend_glyph(lv_draw_task_t * t, const lv_draw_sw_blend_dsc_t * blend_dsc, bool kept)
++{
++#if LV_USE_DRAW_DMA2D
++    lv_draw_dma2d_sw_mask_kept = kept;
++    lv_draw_sw_blend(t, blend_dsc);
++    lv_draw_dma2d_sw_mask_kept = false;
++#else
++    LV_UNUSED(kept);
++    lv_draw_sw_blend(t, blend_dsc);
++#endif
++}
++
+ static void LV_ATTRIBUTE_FAST_MEM draw_letter_cb(lv_draw_task_t * t, lv_draw_glyph_dsc_t * glyph_draw_dsc,
+                                                  lv_draw_fill_dsc_t * fill_draw_dsc, const lv_area_t * fill_area)
+ {
+@@ -153,7 +166,7 @@ static void LV_ATTRIBUTE_FAST_MEM draw_letter_cb(lv_draw_task_t * t, lv_draw_gly
+                             blend_dsc.mask_stride = glyph_draw_dsc->g->stride;
+                             blend_dsc.blend_area = glyph_draw_dsc->letter_coords;
+                             blend_dsc.mask_res = LV_DRAW_SW_MASK_RES_CHANGED;
+-                            lv_draw_sw_blend(t, &blend_dsc);
++                            blend_glyph(t, &blend_dsc, true);
+                         }
+                         else {
+                             glyph_draw_dsc->glyph_data = lv_font_get_glyph_bitmap(glyph_draw_dsc->g, glyph_draw_dsc->_draw_buf);
+@@ -173,7 +186,8 @@ static void LV_ATTRIBUTE_FAST_MEM draw_letter_cb(lv_draw_task_t * t, lv_draw_gly
+                             blend_dsc.mask_stride = draw_buf->header.stride;
+                             blend_dsc.blend_area = glyph_draw_dsc->letter_coords;
+                             blend_dsc.mask_res = LV_DRAW_SW_MASK_RES_CHANGED;
+-                            lv_draw_sw_blend(t, &blend_dsc);
++                            /*A bitmap from the font's cache stays; one drawn into _draw_buf is redrawn for the next glyph*/
++                            blend_glyph(t, &blend_dsc, glyph_draw_dsc->g->entry != NULL);
+                         }
+                     }
+                     else {
