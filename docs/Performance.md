@@ -28,7 +28,7 @@
 | kernel 大小 | xipImage 1,263,925 B，flash 剩約 188 KB（縮小前 1,453,719 B、約 2.4 KB） | linux `0028` |
 | 換文字大小（從按下算，含下拉選單收起） | 切回 Normal 0.94–1.00、Small 1.00–1.05、Large 0.96–1.02、X-Large 1.01–1.06 s（基準 1.30–1.34 / 1.38–1.41 / 1.33–1.36 / 1.36 s）。結果裡的 `CLOCK` 是狀態列時鐘的翻頁，不算 | `b641b05` |
 | `lvglsim` text 大小 | 706,490 B；bss 5.2 KB | `b641b05` |
-| DOOM timedemo（tic 70→245） | 18.45 fps（2 次相同；kernel `HZ=1000` 時 16.29；DOOM 啟動時丟掉自己執行檔的 page cache 前 16.12–16.16，doomgeneric `0013`）：DOOM 的 zone 改成 1 MB（拿不到時分成較小的 zone），`Z_Malloc` 先用所有 zone 的空位才丟快取。常駐與關卡資料約 420–460 KB，其餘當快取；給 1.25 MB 時 demo1–3 都沒有比較快（doomgeneric `0011`，之前 13.49–13.52）。kernel 縮小後 DOOM 的 text（`0x9038_0000`，bank 1）與 data（`0x9070_0000`，bank 3）落在不同 bank，見 perf-log「pageblock」的 bank 掃描（更早 12.35；stack 放 CCM 前 11.34，`colormaps` 放 CCM 前 10.47 fps） | kernel `HZ=100` |
+| DOOM timedemo（tic 70→245） | 21.80 fps（3 次相同）。`I_FinishUpdate` 的旋轉每幀 2.23–2.30 ms：改用 DSP 指令 `UXTB16`／`PKHBT`／`PKHTB`（內迴圈 158 → 100 bytes，doomgeneric `0014`）並搬進 SRAM3 執行（`0015`）。同條件交替量：`0014` 前 18.23–18.28 fps、旋轉 11.16–11.25 ms，`0014` 後 19.32 fps、8.17–8.24 ms。之前記錄的 18.45 fps（2 次相同；kernel `HZ=1000` 時 16.29；DOOM 啟動時丟掉自己執行檔的 page cache 前 16.12–16.16，doomgeneric `0013`）：DOOM 的 zone 改成 1 MB（拿不到時分成較小的 zone），`Z_Malloc` 先用所有 zone 的空位才丟快取。常駐與關卡資料約 420–460 KB，其餘當快取；給 1.25 MB 時 demo1–3 都沒有比較快（doomgeneric `0011`，之前 13.49–13.52）。kernel 縮小後 DOOM 的 text（`0x9038_0000`，bank 1）與 data（`0x9070_0000`，bank 3）落在不同 bank，見 perf-log「pageblock」的 bank 掃描（更早 12.35；stack 放 CCM 前 11.34，`colormaps` 放 CCM 前 10.47 fps） | doomgeneric `0015` |
 | 主機：每次換主題（x86，不含繪圖，只適合前後對照） | 約 1.38 ms，357 次 alloc/realloc | `01071e4` |
 
 ### App 開啟時間

@@ -79,7 +79,7 @@ DMA1 的 peripheral port 不經過 bus matrix，直接接到 APB1 bridge。所�
 - SRAM1 的 112 KB 是**一個** slave。兩個 master 同時存取 SRAM1 的不同位置，一樣要輪流。
 - 想讓 DMA 和 CPU 平行工作，就把雙方的 buffer 分到不同塊。邊界在 `0x2001_C000`（SRAM1/SRAM2）
   和 `0x2002_0000`（SRAM2/SRAM3）。
-- DOOM 現在的配置：`I_VideoBuffer` 在 SRAM1，繪圖迴圈在 SRAM3，LTDC 讀的 framebuffer 在 SDRAM。
+- DOOM 現在的配置：`I_VideoBuffer` 在 SRAM1，繪圖迴圈與旋轉迴圈在 SRAM3，LTDC 讀的 framebuffer 在 SDRAM。
   三者是不同 slave，彼此不搶，這和搬到 SRAM 後 fps 提升的結果一致（數字見 `Board.md`）。
 - SRAM2（16 KB）目前沒人用，是最乾淨的獨立 slave。
 

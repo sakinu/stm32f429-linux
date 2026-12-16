@@ -77,12 +77,12 @@ cellphone 換主題、桌面滑動與 heap 的現況、量法和分析見 `Perfo
 
 - 動畫中的畫面截圖會有橫線，LCD 上沒有：讀一張約 3.5 s，期間 buffer 已翻頁很多次，讀到的是
   還沒畫完的後台 buffer。先暫停 CPU 再讀就不會有。
-- 不要用 `-Os`：它讓 DOOM 的旋轉迴圈多了 3 個 spill，慢了 18%。
+- 不要用 `-Os`：當時它讓 DOOM 舊的旋轉迴圈多了 3 個 spill，慢了 18%。旋轉迴圈現在改用 DSP 指令並在 SRAM3 執行（doomgeneric `0014`、`0015`），換編譯參數前要重量。
 - 內部 SRAM：Linux 不管理它，user program 直接用固定位址。DOOM 執行時占用兩塊，其他程式要用內部 SRAM 必須避開；
   cellphone 開 DOOM 時 lvglsim 還在背景：
   - SRAM1 `0x20000000`–`0x2000F9FF`（64,000 B）：`I_VideoBuffer`，DOOM 畫的 320×200 8-bit 畫面
     （doomgeneric `0007`）。編譯時加 `-DDOOM_VBUF_SDRAM` 可改回 SDRAM。
-  - SRAM3 `0x20020000`–`0x2002FFFF`（64 KB）：DOOM 繪圖迴圈的程式碼副本（doomgeneric `0004`）。程式碼約 0.5 KB，
+  - SRAM3 `0x20020000`–`0x2002FFFF`（64 KB）：DOOM 繪圖迴圈與旋轉迴圈 `I_Rotate` 的程式碼副本（doomgeneric `0004`、`0015`）。程式碼約 0.7 KB，
     但啟動檢查會寫到整塊的最後一個 word。執行時加 `-nosram` 可關閉。
   - 目前沒人用：SRAM1 剩下的部分和 SRAM2（`0x2000FA00`–`0x2001FFFF`）。
   - CCM（`0x10000000`）不能執行程式碼，LTDC 和 DMA 也讀不到。
