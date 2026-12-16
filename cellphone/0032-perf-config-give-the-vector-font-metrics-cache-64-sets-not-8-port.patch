@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Wed, 16 Dec 2026 18:26:01 +0800
+Subject: [PATCH] perf(config): give the vector font metrics cache 64 sets, not
+ 8
+
+- Music list missed 43% of glyph metric lookups, now 3.7%
+- 8.36 -> 9.36 fps; LVGL heap +5.5 KB
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ lv_conf.defaults | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/lv_conf.defaults b/lv_conf.defaults
+index 2db5fae4c5894454d4ed352a758945acb5d69a44..35bde3f4ea913ea77666137266ffbf3763bd2178 100644
+--- a/lv_conf.defaults
++++ b/lv_conf.defaults
+@@ -6,7 +6,7 @@ LV_USE_LINUX_DRM_GBM_BUFFERS 0
+ 
+ LV_USE_FONT_VEC 1
+ LV_FONT_VEC_CACHE_SIZE 2048
+-LV_FONT_VEC_CACHE_L1_SETS 8
++LV_FONT_VEC_CACHE_L1_SETS 64
+ LV_DEMO_CELLPHONE_FONT_CACHE_SM 1536
+ LV_DEMO_CELLPHONE_FONT_CACHE_NORMAL 1536
+ LV_DEMO_CELLPHONE_FONT_CACHE_LARGE 1024

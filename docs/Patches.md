@@ -20,8 +20,8 @@
 | tslib | `cellphone/tslib/` | clone | 無 patch，只供建置連結 |
 | buildroot | `buildroot-2026.02/` | tar.xz，**非 git** | `patches/buildroot/` |
 
-主 repo 追蹤 92 個 patch 檔：`patches/linux/` 28、`patches/musl/` 20、
-`patches/buildroot/` 11、`patches/afboot-stm32/` 1、`cellphone/` 32。`doomgeneric/*.patch` 不在主 repo 裡，它們
+主 repo 追蹤 93 個 patch 檔：`patches/linux/` 28、`patches/musl/` 20、
+`patches/buildroot/` 11、`patches/afboot-stm32/` 1、`cellphone/` 33。`doomgeneric/*.patch` 不在主 repo 裡，它們
 屬於那個獨立 repo。
 
 ## 五種 patch 產生方式
@@ -110,7 +110,7 @@ kernel fails ...
 只有 `Subject:` + 說明文字 + `---` + diff，沒有 From/SHA/Date。純手寫，說明本身就是
 patch 的主要價值（記錄為什麼需要它）。
 
-### 5. `doomgeneric/`（13 個）與 `cellphone/`（32 個）
+### 5. `doomgeneric/`（13 個）與 `cellphone/`（33 個）
 
 **doomgeneric** 是純 `git diff`，沒有 header，第一行就是 `diff --git`。規則：每個 commit 在改原始碼的同時，新增一個等於
 `git diff <commit>~1 <commit> -- doomgeneric/` 的 patch 檔；只改 build 腳本的 commit（`0012`）是

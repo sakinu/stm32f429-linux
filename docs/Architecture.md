@@ -173,6 +173,7 @@ patch（lvgl 20 個、port 8 個，各是一個 commit）：
 | `0029` (port) | 啟動時對自己的執行檔（`/proc/self/exe`）`posix_fadvise(DONTNEED)`：nommu 在 exec 時已把整個程式複製進行程記憶體，檔案的 page cache（約 930 KB）不會再用到 |
 | `0030` (lvgl) | DOOM 結束後也對 `/dev/mmcblk0p1` `posix_fadvise(DONTNEED)`，丟掉 WAD 的 indirect block 等 ext2 metadata（約 15 頁）。這些頁被 kernel 最近 16 個 buffer_head 的 LRU 引用著，要 linux `0028` 才丟得掉 |
 | `0031` (port) | 連結時 `-z stack-size=8192`：主迴圈跑在 CCM 的 stack 上，kernel 在 exec 時配置的 SDRAM stack 只放參數、環境變數與啟動程式碼（用到約 3.3 KB），改成 kernel 的最小值 8 KB，省 24 KB |
+| `0032` (port) | 向量字型的字形尺寸快取（L1）從 8 組改成 LVGL 預設的 64 組（128 筆、6.4 KB）：Music 清單的查詢失誤 43% → 3.7% |
 
 計時／診斷用的程式不在這個系列裡，放在主 repo 的 `profiling` 分支
 （`cellphone/profiling/`，用 `profiling.sh apply|remove` 套用或移除）。

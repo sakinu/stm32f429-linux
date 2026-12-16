@@ -18,11 +18,11 @@
 
 | 項目 | 數值 | 量到的版本 |
 |---|---|---|
-| 換主題（中位數，從按下算） | 0.48–0.53 s（中位數 0.52；`HZ=1000` 時 0.60；同時段交替量的基準 `926f0f8` 0.80 s） | kernel `HZ=100` |
-| 桌面滑動幀間隔：中位數 / p90 / 最長 | 46 / 77 / 165 ms（`HZ=1000` 時 46 / 123 / 198；CCM 前 77 / 168 / 251） | kernel `HZ=100` |
-| Music 清單（標題跑馬燈）：幀率 | 8.3 fps（10 秒 83 次翻頁；`HZ=1000` 時 7.4；`ca4d8e5` 5.3–5.9 fps） | kernel `HZ=100` |
+| 換主題（中位數，從按下算） | 0.46–0.48 s（中位數 0.47；`0032` 前 0.52；`HZ=1000` 時 0.60；同時段交替量的基準 `926f0f8` 0.80 s） | `0032`、kernel `HZ=100` |
+| 桌面滑動幀間隔：中位數 / p90 / 最長 | 44 / 92 / 168 ms（`0032` 前 46 / 77 / 165；`HZ=1000` 時 46 / 123 / 198；CCM 前 77 / 168 / 251） | `0032`、kernel `HZ=100` |
+| Music 清單（標題跑馬燈）：幀率 | 9.3–9.4 fps（`0032` 前 8.3–8.4，交替量；`HZ=1000` 時 7.4；`ca4d8e5` 5.3–5.9 fps） | `0032`、kernel `HZ=100` |
 | Music 播放畫面 | 每秒更新一次（進度與時間） | `037d3f1` |
-| LVGL heap：在桌面 / 全部常駐 / 峰值 | 36.9 KB / 142 KB / 225 KB（池 384 KB，mmap 在 SDRAM bank 2）。桌面快照與相片檢視的解碼圖在 heap 外的 3 × 128 KB 大緩衝區 | linux `0028` |
+| LVGL heap：在桌面 / 全部常駐 / 峰值 | 36.9 KB / 142 KB / 225 KB，`0032` 的 L1 表另加約 5.5 KB（池 384 KB，mmap 在 SDRAM bank 2）。桌面快照與相片檢視的解碼圖在 heap 外的 3 × 128 KB 大緩衝區 | linux `0028` |
 | lvglsim 主迴圈 stack（CCM） | 最深約 10.2 KB／32 KB（`tools/ccm/stack.py`） | `b641b05` |
 | 系統 MemFree：開機 / 桌面 / DOOM 執行中 / DOOM 結束後 | 4,412–4,424 / 2,796–2,820 / 468–548 / 3,408–3,448 kB（kernel 縮小前 4,300–4,336 / 2,676–2,708 / 468–576 / 3,308–3,324；`0029` 前桌面 1,764–1,768；`0028` 前 DOOM 結束後 1,460–1,564）。DOOM 結束後 page cache（不含 DRM）11–15 頁，使用中 buffer_head 2 個（superblock／GDT）：lvglsim 對 `/dev/mmcblk0p1` fadvise，linux `0028` 讓它放得掉 buffer_head LRU（之前 26–32 頁，其中 15 頁是 LRU 留住的 WAD indirect block）。最大連續空閒 512 KB–1 MB，4 次都沒有配置失敗（`0030` 前 6 次裡 5 次 256 KB、1 次 order-7 配置失敗）。DOOM 執行中最大連續空閒 256 KB。doomgeneric `0011` 後 1 次：DOOM 執行中 484、結束後 3,384 kB，結束後最大連續空閒 1 MB。兩者 SDRAM stack 改 8 KB 後（cellphone `0031`、doomgeneric `0012`）1 次：桌面 2,840、DOOM 執行中 576、結束後 3,448 kB | cellphone `0031` |
 | kernel 大小 | xipImage 1,263,925 B，flash 剩約 188 KB（縮小前 1,453,719 B、約 2.4 KB） | linux `0028` |
@@ -98,7 +98,28 @@ Settings → Display → Text size：Normal、Small、Large、X-Large。只有�
   70 個字，只有約 2.6 fps）。
 - `0017` 的快取合計約 34 KB。`tools/theme_bench/f_fontcache.py` 每段會印出各字級快取的用量
   （`fill`），字型或 UI 的字變多時，用它確認還裝得下。
-- 字形尺寸快取（L1）只有 8 組，Music 清單仍有約 40–50% 失誤；改成 64 組在主機上約 6%，還沒做。
+- 字形尺寸快取（L1）是整個行程共用的 2-way 表，每組 100 B。`0032` 從 8 組改成 LVGL 預設的 64 組（heap 多約 5.5 KB），
+  Music 清單每 10 s 的字形尺寸查詢失誤 16,600 → 1,560 次（43% → 3.7%），換主題 693 → 184 次。
+
+### Music 清單每幀的時間（現況）
+
+SWO 取樣只算 Music 清單（自動上鎖前約 10 s），按類別拆每幀：
+
+| 類別 | `HZ=1000`、L1 8 組（7.4 fps） | `HZ=100`、L1 8 組（8.3 fps） | `HZ=100`、L1 64 組（9.3 fps） |
+|---|---|---|---|
+| 畫像素 | 34 ms | 34 ms | 33 ms |
+| 字形 | 28 ms | 29 ms | 18 ms |
+| 走訪與 draw task | 16 ms | 16 ms | 16 ms |
+| 樣式查詢 | 14 ms | 14 ms | 13 ms |
+| 物件事件 | 7 ms | 7 ms | 7 ms |
+| kernel | 22 ms | 6 ms | 6 ms |
+| TLSF、鏈結串列、其他 | 9 ms | 9 ms | 9 ms |
+| blur 檢查 | 4 ms | 4 ms | 4 ms |
+| 合計 | 135 ms | 120 ms | 108 ms |
+
+- kernel 的 22 ms 有一半以上是每毫秒一次的計時中斷；`HZ=100` 後剩 6 ms。
+- 字形查詢的 `vec_get_glyph_dsc_cb` 每幀 11.1 → 2.6 ms（L1 64 組）。
+- 剩下最大的是畫像素（`lv_draw_sw_blend_color_to_rgb565` 18 ms、`lv_color_16_16_mix` 5 ms）與樣式查詢。
 
 ### Music 清單每幀的時間（`037d3f1`）
 

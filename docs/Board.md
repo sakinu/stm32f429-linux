@@ -70,6 +70,7 @@
 | DOOM 的 stack 搬到 CCM（doomgeneric `0010`） | timedemo 11.34 → 12.35 fps |
 | DOOM 的 zone 快取用滿所有 zone、zone 改成 1 MB（doomgeneric `0011`） | timedemo 13.50 → 16.12 fps |
 | kernel `HZ` 1000 → 100（計時中斷每幀 22 → 6 ms） | timedemo 16.29 → 18.45 fps、Music 清單 7.4 → 8.3 fps、換主題 0.60 → 0.52 s |
+| 字形尺寸快取（L1）8 → 64 組（cellphone `0032`） | Music 清單 8.3 → 9.3 fps、換主題 0.52 → 0.47 s |
 | cellphone 主迴圈 stack 搬到 CCM（`0026`） | 換主題 0.80 → 0.61 s、App 第一次開啟合計 −23% |
 
 cellphone 換主題、桌面滑動與 heap 的現況、量法和分析見 `Performance.md`，各版本的歷史紀錄在 `perf-log` 分支。
