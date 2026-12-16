@@ -24,11 +24,11 @@
 | Music 播放畫面 | 每秒更新一次（進度與時間） | `037d3f1` |
 | LVGL heap：在桌面 / 全部常駐 / 峰值 | 36.9 KB / 142 KB / 225 KB（池 384 KB，mmap 在 SDRAM bank 2）。桌面快照與相片檢視的解碼圖在 heap 外的 3 × 128 KB 大緩衝區 | linux `0028` |
 | lvglsim 主迴圈 stack（CCM） | 最深約 10.2 KB／32 KB（`tools/ccm/stack.py`） | `b641b05` |
-| 系統 MemFree：開機 / 桌面 / DOOM 執行中 / DOOM 結束後 | 4,412–4,424 / 2,796–2,820 / 468–548 / 3,408–3,448 kB（kernel 縮小前 4,300–4,336 / 2,676–2,708 / 468–576 / 3,308–3,324；`0029` 前桌面 1,764–1,768；`0028` 前 DOOM 結束後 1,460–1,564）。DOOM 結束後 page cache（不含 DRM）11–15 頁，使用中 buffer_head 2 個（superblock／GDT）：lvglsim 對 `/dev/mmcblk0p1` fadvise，linux `0028` 讓它放得掉 buffer_head LRU（之前 26–32 頁，其中 15 頁是 LRU 留住的 WAD indirect block）。最大連續空閒 512 KB–1 MB，4 次都沒有配置失敗（`0030` 前 6 次裡 5 次 256 KB、1 次 order-7 配置失敗）。DOOM 執行中最大連續空閒 256 KB | linux `0028` |
+| 系統 MemFree：開機 / 桌面 / DOOM 執行中 / DOOM 結束後 | 4,412–4,424 / 2,796–2,820 / 468–548 / 3,408–3,448 kB（kernel 縮小前 4,300–4,336 / 2,676–2,708 / 468–576 / 3,308–3,324；`0029` 前桌面 1,764–1,768；`0028` 前 DOOM 結束後 1,460–1,564）。DOOM 結束後 page cache（不含 DRM）11–15 頁，使用中 buffer_head 2 個（superblock／GDT）：lvglsim 對 `/dev/mmcblk0p1` fadvise，linux `0028` 讓它放得掉 buffer_head LRU（之前 26–32 頁，其中 15 頁是 LRU 留住的 WAD indirect block）。最大連續空閒 512 KB–1 MB，4 次都沒有配置失敗（`0030` 前 6 次裡 5 次 256 KB、1 次 order-7 配置失敗）。DOOM 執行中最大連續空閒 256 KB。doomgeneric `0011` 後 1 次：DOOM 執行中 484、結束後 3,384 kB，結束後最大連續空閒 1 MB | linux `0028`；doomgeneric `0011` |
 | kernel 大小 | xipImage 1,263,925 B，flash 剩約 188 KB（縮小前 1,453,719 B、約 2.4 KB） | linux `0028` |
 | 換文字大小（從按下算，含下拉選單收起） | 切回 Normal 0.94–1.00、Small 1.00–1.05、Large 0.96–1.02、X-Large 1.01–1.06 s（基準 1.30–1.34 / 1.38–1.41 / 1.33–1.36 / 1.36 s）。結果裡的 `CLOCK` 是狀態列時鐘的翻頁，不算 | `b641b05` |
 | `lvglsim` text 大小 | 706,490 B；bss 5.2 KB | `b641b05` |
-| DOOM timedemo（tic 70→245） | 13.49–13.52 fps：kernel 縮小後 DOOM 的 text（`0x9038_0000`，bank 1）與 data（`0x9070_0000`，bank 3）落在不同 bank，見 perf-log「pageblock」的 bank 掃描（之前 12.35；stack 放 CCM 前 11.34，`colormaps` 放 CCM 前 10.47 fps） | linux `0028` |
+| DOOM timedemo（tic 70→245） | 16.12–16.16 fps：DOOM 的 zone 改成 1 MB（拿不到時分成較小的 zone），`Z_Malloc` 先用所有 zone 的空位才丟快取。常駐與關卡資料約 420–460 KB，其餘當快取；給 1.25 MB 時 demo1–3 都沒有比較快（doomgeneric `0011`，之前 13.49–13.52）。kernel 縮小後 DOOM 的 text（`0x9038_0000`，bank 1）與 data（`0x9070_0000`，bank 3）落在不同 bank，見 perf-log「pageblock」的 bank 掃描（更早 12.35；stack 放 CCM 前 11.34，`colormaps` 放 CCM 前 10.47 fps） | doomgeneric `0011` |
 | 主機：每次換主題（x86，不含繪圖，只適合前後對照） | 約 1.38 ms，357 次 alloc/realloc | `01071e4` |
 
 ### App 開啟時間
