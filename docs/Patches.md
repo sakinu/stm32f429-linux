@@ -110,7 +110,7 @@ kernel fails ...
 只有 `Subject:` + 說明文字 + `---` + diff，沒有 From/SHA/Date。純手寫，說明本身就是
 patch 的主要價值（記錄為什麼需要它）。
 
-### 5. `doomgeneric/`（12 個）與 `cellphone/`（32 個）
+### 5. `doomgeneric/`（13 個）與 `cellphone/`（32 個）
 
 **doomgeneric** 是純 `git diff`，沒有 header，第一行就是 `diff --git`。規則：每個 commit 在改原始碼的同時，新增一個等於
 `git diff <commit>~1 <commit> -- doomgeneric/` 的 patch 檔；只改 build 腳本的 commit（`0012`）是

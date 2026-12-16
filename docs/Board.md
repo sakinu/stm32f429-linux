@@ -34,7 +34,7 @@
   `lvglsim`，可能因為配不到連續記憶體而失敗（order-8），這時要 reset。
 - page cache 落在當下最小的空閒區塊，nommu 又沒有 compaction，留下的頁會擋住相鄰區塊合併。DOOM 讀過的 WAD
   約 1.7 MB，所以 `lvglsim` 在 DOOM 結束後用 `posix_fadvise(DONTNEED)` 丟掉它（cellphone `0028`，kernel 開
-  `CONFIG_ADVISE_SYSCALLS`）；啟動時也丟掉自己執行檔的 page cache（`0029`，nommu 執行時用的是複製出來的那份）；DOOM 結束後也對 `/dev/mmcblk0p1` fadvise，丟掉 WAD 留下的 ext2 metadata（`0030`；kernel 需 linux `0028`，單核心的 `lru_add_drain_all()` 才會放掉 buffer_head LRU 對這些頁的引用）。之後擋住合併的主要是 DOOM 執行時配置的 slab，無法移動。`tools/physmap.py` 經 SWD
+  `CONFIG_ADVISE_SYSCALLS`）；啟動時也丟掉自己執行檔的 page cache（`0029`，nommu 執行時用的是複製出來的那份；DOOM 也一樣，doomgeneric `0013`）；DOOM 結束後也對 `/dev/mmcblk0p1` fadvise，丟掉 WAD 留下的 ext2 metadata（`0030`；kernel 需 linux `0028`，單核心的 `lru_add_drain_all()` 才會放掉 buffer_head LRU 對這些頁的引用）。之後擋住合併的主要是 DOOM 執行時配置的 slab，無法移動。`tools/physmap.py` 經 SWD
   畫出每一頁屬於誰。
 - `lvglsim` 與 DOOM 都跑在 CCM 的 stack 上，連結時用 `-z stack-size=8192`（cellphone `0031`、doomgeneric `0012`），
   kernel 在 exec 時配置的 SDRAM stack 從 32 KB 降到最小值 8 KB，兩者實際各用約 3.3 KB。
