@@ -18,9 +18,9 @@
 
 | 項目 | 數值 | 量到的版本 |
 |---|---|---|
-| 換主題（中位數，從按下算） | 0.57–0.61 s（中位數 0.60；`0c506ad` 同一晚 0.59；同時段交替量的基準 `926f0f8` 0.80 s） | linux `0028` |
-| 桌面滑動幀間隔：中位數 / p90 / 最長 | 45 / 122 / 199 ms（`0c506ad` 46 / 122 / 201；CCM 前 77 / 168 / 251） | linux `0028` |
-| Music 清單（標題跑馬燈）：幀率 | 7.4 fps（10 秒 74 次翻頁，`0c506ad` 相同；`ca4d8e5` 5.3–5.9 fps） | linux `0028` |
+| 換主題（中位數，從按下算） | 0.48–0.53 s（中位數 0.52；`HZ=1000` 時 0.60；同時段交替量的基準 `926f0f8` 0.80 s） | kernel `HZ=100` |
+| 桌面滑動幀間隔：中位數 / p90 / 最長 | 46 / 77 / 165 ms（`HZ=1000` 時 46 / 123 / 198；CCM 前 77 / 168 / 251） | kernel `HZ=100` |
+| Music 清單（標題跑馬燈）：幀率 | 8.3 fps（10 秒 83 次翻頁；`HZ=1000` 時 7.4；`ca4d8e5` 5.3–5.9 fps） | kernel `HZ=100` |
 | Music 播放畫面 | 每秒更新一次（進度與時間） | `037d3f1` |
 | LVGL heap：在桌面 / 全部常駐 / 峰值 | 36.9 KB / 142 KB / 225 KB（池 384 KB，mmap 在 SDRAM bank 2）。桌面快照與相片檢視的解碼圖在 heap 外的 3 × 128 KB 大緩衝區 | linux `0028` |
 | lvglsim 主迴圈 stack（CCM） | 最深約 10.2 KB／32 KB（`tools/ccm/stack.py`） | `b641b05` |
@@ -28,7 +28,7 @@
 | kernel 大小 | xipImage 1,263,925 B，flash 剩約 188 KB（縮小前 1,453,719 B、約 2.4 KB） | linux `0028` |
 | 換文字大小（從按下算，含下拉選單收起） | 切回 Normal 0.94–1.00、Small 1.00–1.05、Large 0.96–1.02、X-Large 1.01–1.06 s（基準 1.30–1.34 / 1.38–1.41 / 1.33–1.36 / 1.36 s）。結果裡的 `CLOCK` 是狀態列時鐘的翻頁，不算 | `b641b05` |
 | `lvglsim` text 大小 | 706,490 B；bss 5.2 KB | `b641b05` |
-| DOOM timedemo（tic 70→245） | 16.29 fps（2 次相同；DOOM 啟動時丟掉自己執行檔的 page cache 前 16.12–16.16，doomgeneric `0013`）：DOOM 的 zone 改成 1 MB（拿不到時分成較小的 zone），`Z_Malloc` 先用所有 zone 的空位才丟快取。常駐與關卡資料約 420–460 KB，其餘當快取；給 1.25 MB 時 demo1–3 都沒有比較快（doomgeneric `0011`，之前 13.49–13.52）。kernel 縮小後 DOOM 的 text（`0x9038_0000`，bank 1）與 data（`0x9070_0000`，bank 3）落在不同 bank，見 perf-log「pageblock」的 bank 掃描（更早 12.35；stack 放 CCM 前 11.34，`colormaps` 放 CCM 前 10.47 fps） | doomgeneric `0013` |
+| DOOM timedemo（tic 70→245） | 18.45 fps（2 次相同；kernel `HZ=1000` 時 16.29；DOOM 啟動時丟掉自己執行檔的 page cache 前 16.12–16.16，doomgeneric `0013`）：DOOM 的 zone 改成 1 MB（拿不到時分成較小的 zone），`Z_Malloc` 先用所有 zone 的空位才丟快取。常駐與關卡資料約 420–460 KB，其餘當快取；給 1.25 MB 時 demo1–3 都沒有比較快（doomgeneric `0011`，之前 13.49–13.52）。kernel 縮小後 DOOM 的 text（`0x9038_0000`，bank 1）與 data（`0x9070_0000`，bank 3）落在不同 bank，見 perf-log「pageblock」的 bank 掃描（更早 12.35；stack 放 CCM 前 11.34，`colormaps` 放 CCM 前 10.47 fps） | kernel `HZ=100` |
 | 主機：每次換主題（x86，不含繪圖，只適合前後對照） | 約 1.38 ms，357 次 alloc/realloc | `01071e4` |
 
 ### App 開啟時間
@@ -48,7 +48,8 @@
 | Call Log | 1.53 s | 1.13–1.16 s | 1.12–1.14 s | 0.27 s | 0.22–0.24 s |
 | 合計 | 8.96 s | 6.85–6.94 s | 6.82–6.92 s | 2.63 s | 2.17–2.21 s |
 
-- **最新（linux `0028`，單次）：** 首次開啟合計 6.82 s、再次開啟合計 2.20 s（`0c506ad` 同一晚 6.72 s、2.25 s），在開機之間的變動內。
+- **最新（kernel `HZ=100`，單次）：** 首次開啟合計 5.88 s（`HZ=1000` 時同一天 6.79 s）；再次開啟沒有重量。
+- **linux `0028`（單次）：** 首次開啟合計 6.82 s、再次開啟合計 2.20 s（`0c506ad` 同一晚 6.72 s、2.25 s），在開機之間的變動內。
 - **`0026` 把主迴圈的 stack 搬到 CCM，所有 UI 操作快約 23–25%。** stack 原本在 SDRAM，每次 spill、區域變數和
   call frame 都要和取指令搶 S-bus 與 SDRAM（而且常和 `.text` 同 bank，會關掉取指令要用的 row）。CCM 走 D-bus，
   和取指令平行。滑動中位數 77 → 46 ms。分析與做法見 `Hardware.md`「CCM 的用法規劃」。

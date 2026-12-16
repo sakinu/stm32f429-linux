@@ -36,6 +36,8 @@
   約 1.7 MB，所以 `lvglsim` 在 DOOM 結束後用 `posix_fadvise(DONTNEED)` 丟掉它（cellphone `0028`，kernel 開
   `CONFIG_ADVISE_SYSCALLS`）；啟動時也丟掉自己執行檔的 page cache（`0029`，nommu 執行時用的是複製出來的那份；DOOM 也一樣，doomgeneric `0013`）；DOOM 結束後也對 `/dev/mmcblk0p1` fadvise，丟掉 WAD 留下的 ext2 metadata（`0030`；kernel 需 linux `0028`，單核心的 `lru_add_drain_all()` 才會放掉 buffer_head LRU 對這些頁的引用）。之後擋住合併的主要是 DOOM 執行時配置的 slab，無法移動。`tools/physmap.py` 經 SWD
   畫出每一頁屬於誰。
+- kernel 是 `HZ=100`：`HIGH_RES_TIMERS` 讓 `clock_gettime`、`usleep`、`poll` 逾時不受 HZ 影響，但行程的 CPU 時間
+  （`TICK_CPU_ACCOUNTING`，rusage、`/proc/<pid>/stat`）每 10 ms 才取樣一次，要看長一點的區間；kernel 裡的 `msleep` 至少 10 ms。
 - `lvglsim` 與 DOOM 都跑在 CCM 的 stack 上，連結時用 `-z stack-size=8192`（cellphone `0031`、doomgeneric `0012`），
   kernel 在 exec 時配置的 SDRAM stack 從 32 KB 降到最小值 8 KB，兩者實際各用約 3.3 KB。
 - 量測前一律先 reset，起始條件才會一樣。
@@ -67,6 +69,7 @@
 | DOOM 的 `colormaps` 搬到 CCM（doomgeneric `0009`） | timedemo 10.47 → 11.34 fps |
 | DOOM 的 stack 搬到 CCM（doomgeneric `0010`） | timedemo 11.34 → 12.35 fps |
 | DOOM 的 zone 快取用滿所有 zone、zone 改成 1 MB（doomgeneric `0011`） | timedemo 13.50 → 16.12 fps |
+| kernel `HZ` 1000 → 100（計時中斷每幀 22 → 6 ms） | timedemo 16.29 → 18.45 fps、Music 清單 7.4 → 8.3 fps、換主題 0.60 → 0.52 s |
 | cellphone 主迴圈 stack 搬到 CCM（`0026`） | 換主題 0.80 → 0.61 s、App 第一次開啟合計 −23% |
 
 cellphone 換主題、桌面滑動與 heap 的現況、量法和分析見 `Performance.md`，各版本的歷史紀錄在 `perf-log` 分支。
