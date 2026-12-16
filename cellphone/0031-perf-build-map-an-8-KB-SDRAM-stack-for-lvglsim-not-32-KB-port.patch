@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sakinu <sakinu080712345@gmail.com>
+Date: Wed, 16 Dec 2026 15:55:45 +0800
+Subject: [PATCH] perf(build): map an 8 KB SDRAM stack for lvglsim, not 32 KB
+
+- main() runs lvglsim on a stack in the CCM; the exec stack only holds
+  argv/envp and the start code (3.3 KB used)
+- -z stack-size=8192 is the kernel's minimum, saving 24 KB
+
+Signed-off-by: sakinu <sakinu080712345@gmail.com>
+---
+ CMakeLists.txt | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index e0ac703b3730c1dffc5cff812b52ebb66302af93..d7932b76774e6eba500b7b9f8fbcbe8bc9383c02 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -437,6 +437,10 @@ set_target_properties(lvglsim PROPERTIES
+     SKIP_BUILD_RPATH TRUE
+     BUILD_WITH_INSTALL_RPATH FALSE)
+ target_link_options(lvglsim PRIVATE "-Wl,-rpath,/usr/lib")
++# main() moves the stack into the CCM; the SDRAM stack the kernel maps at
++# exec only holds argv/envp and the start code (3.3 KB used), so ask for the
++# kernel's minimum, 8 KB, instead of the default 32 KB.
++target_link_options(lvglsim PRIVATE "-Wl,-z,stack-size=8192")
+ 
+ if(WERROR)
+     target_compile_options(lvglsim PRIVATE -Werror)
